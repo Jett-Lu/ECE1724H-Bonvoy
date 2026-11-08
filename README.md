@@ -1,17 +1,17 @@
 # ECE 1724 Web Project
 
-一个 Git 仓库，包含两个独立的 TypeScript 应用：
+A single Git repository containing two independent TypeScript applications:
 
-- `frontend/`：Next.js App Router，保留官方默认页面，使用 Tailwind CSS 和 ESLint。
-- `backend/`：Express，包含最小启动入口和 `GET /health` 健康检查接口。
+- `frontend/`: A Next.js application using the App Router, Tailwind CSS, and ESLint. It includes a request wrapper and authentication utilities; the homepage remains the default starter page.
+- `backend/`: A minimal Express application with a server entry point and a `GET /health` endpoint.
 
-## 环境
+## Requirements
 
-使用 Node.js 24 和 npm。如果使用 nvm，可在仓库根目录运行 `nvm use`。
+Use Node.js 24 and npm. If you use nvm, run `nvm use` from the repository root.
 
-## 启动前端
+## Run the Frontend
 
-在第一个终端中运行：
+From the repository root, run the following commands in one terminal:
 
 ```bash
 cd frontend
@@ -19,11 +19,11 @@ npm ci
 npm run dev
 ```
 
-访问 http://localhost:3000 。
+Open http://localhost:3000.
 
-## 启动后端
+## Run the Backend
 
-在另一个终端中，从仓库根目录运行：
+From the repository root, run the following commands in a separate terminal:
 
 ```bash
 cd backend
@@ -31,30 +31,34 @@ npm ci
 npm run dev
 ```
 
-访问 http://localhost:4000/health 。
+Check the health endpoint at http://localhost:4000/health.
 
-首次创建时已安装依赖；以后克隆仓库时再分别运行 `npm ci`。
+Run `npm ci` in each application directory after cloning the repository. If dependencies are already installed and the lockfile has not changed, you can start the application directly with `npm run dev`.
 
-## 检查与构建
+## Checks and Builds
 
-前端目录：
+From the `frontend` directory:
 
 ```bash
 npm run lint
 npm run build
 ```
 
-后端目录：
+From the `backend` directory:
 
 ```bash
 npm run typecheck
 npm run build
 ```
 
-完成构建后，可以在各自目录运行 `npm start` 启动生产服务。
+After a successful build, run `npm start` in the corresponding application directory to start it in production mode.
 
-## 仓库约定
+## Repository Conventions
 
-两个应用各自维护 `package.json` 和 `package-lock.json`，分别安装依赖、构建与运行。只在仓库根目录管理 Git。
+Each application maintains its own `package.json` and `package-lock.json`. Install dependencies, run checks, and build each application separately. Manage Git only from the repository root.
 
-这是初始化框架，尚未实现业务功能、数据库或前后端业务接口联调。
+Keep local environment files and credentials out of version control. Commit environment variable examples with placeholder values when needed.
+
+## Current Status
+
+The project is in early development. Frontend request and authentication foundations are present, but authentication has not been integrated with a working backend. Prisma and PostgreSQL dependencies are installed in the backend; database configuration, schema migrations, and business endpoints are not implemented yet.
