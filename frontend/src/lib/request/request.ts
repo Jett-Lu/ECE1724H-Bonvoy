@@ -105,7 +105,7 @@ export async function request<TResponse>(
 ): Promise<TResponse> {
     const sessionVersion = getSessionVersion();
     const auth = options.auth ?? true;
-    let headers = new Headers(options.headers);
+    const headers = new Headers(options.headers);
     
     const accessToken = getAccessToken();
     
