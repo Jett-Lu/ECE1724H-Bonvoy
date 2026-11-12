@@ -6,11 +6,21 @@ import type {
 
 import { AppError } from "../common/errors/app-error.js";
 import { ResultBodyFactory } from "../common/response/result-body-factory.js";
-import type {FailureResult, ResultError} from "../common/response/result-body.js";
 
-export function errorHandler(err: unknown, req: Request, res: Response, next: NextFunction) {
+import type {
+    FailureResult,
+    ResultError,
+} from "../common/response/result-body.js";
+
+export function errorHandler(
+    err: unknown,
+    req: Request,
+    res: Response,
+    next: NextFunction,
+): void {
     if (res.headersSent) {
         next(err);
+
         return;
     }
 
@@ -46,12 +56,32 @@ export function errorHandler(err: unknown, req: Request, res: Response, next: Ne
         statusCode = 413;
         code = "PAYLOAD_TOO_LARGE";
         message = "Request body is too large.";
+    } else if (
+        typeof err === "object" &&
+        err !== null &&
+        "type" in err &&
+        (
+            err.type === "charset.unsupported" ||
+            err.type === "encoding.unsupported"
+        )
+    ) {
+        statusCode = 415;
+        code = "UNSUPPORTED_MEDIA_TYPE";
+        message = "Request body uses an unsupported charset or encoding.";
     }
 
-    const body: FailureResult = ResultBodyFactory.failure(code, message, errors);
+    const body: FailureResult = ResultBodyFactory.failure(
+        code,
+        message,
+        errors,
+    );
 
     body.path = req.path;
     body.method = req.method;
+
+    if (typeof res.locals.requestId === "string") {
+        body.requestId = res.locals.requestId;
+    }
 
     res.status(statusCode).json(body);
 }

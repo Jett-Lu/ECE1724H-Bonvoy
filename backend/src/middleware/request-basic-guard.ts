@@ -12,7 +12,7 @@ export function requestBasicGuard(
     req: Request,
     _res: Response,
     next: NextFunction,
-) {
+): void {
     if (req.originalUrl.length > MAX_URL_LENGTH) {
         next(new AppError({
             statusCode: 414,
@@ -23,11 +23,19 @@ export function requestBasicGuard(
         return;
     }
 
-    if (req.is("application/json") === false) {
+    next();
+}
+
+export function requireJsonBody(
+    req: Request,
+    _res: Response,
+    next: NextFunction,
+): void {
+    if (!req.is("application/json")) {
         next(new AppError({
             statusCode: 415,
             code: "UNSUPPORTED_MEDIA_TYPE",
-            message: "Unsupported media type.",
+            message: "Request body must use application/json.",
         }));
 
         return;

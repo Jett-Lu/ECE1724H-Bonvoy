@@ -76,8 +76,8 @@ export async function verifyAccessToken(token: string): Promise<VerifiedAccessTo
         if (payload.type !== "access" || !isUUID(payload.sid) || !isUUID(payload.jti) || !isUUID(payload.sub)) {
             throw new AppError({
                 statusCode: 401,
-                code: "INVALID_ACCESS_TOKEN_TYPE",
-                message: "Invalid access token type.",
+                code: "AUTH_TOKEN_INVALID",
+                message: "Access token is invalid.",
             });
         }
 
