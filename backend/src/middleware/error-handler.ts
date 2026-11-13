@@ -40,6 +40,14 @@ export function errorHandler(
         message = err.message;
         errors = err.errors;
     } else if (
+        err instanceof AppError &&
+        err.statusCode === 503 &&
+        err.code === "MAIL_DELIVERY_FAILED"
+    ) {
+        statusCode = err.statusCode;
+        code = err.code;
+        message = err.message;
+    } else if (
         err instanceof SyntaxError &&
         "type" in err &&
         err.type === "entity.parse.failed"

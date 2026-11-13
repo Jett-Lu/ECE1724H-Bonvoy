@@ -1,0 +1,10 @@
+model UserProfiles {
+    id        String   @id @default(uuid()) @db.Uuid
+    userId    String   @unique @map("user_id") @db.Uuid
+    bio       String?  @db.VarChar(500)
+    interests String[] @default([])
+
+    user AuthUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@map("user_profiles")
+}

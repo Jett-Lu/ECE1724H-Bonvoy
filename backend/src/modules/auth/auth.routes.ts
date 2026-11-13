@@ -1,3 +1,18 @@
+import {
+    parseRegisterInput,
+    parseVerifyEmailInput,
+    parseResendVerificationInput,
+} from "./schemas/auth.schema.js";
+import { register } from "./services/registration.service.js";
+import {
+    verifyEmail,
+    resendVerificationEmail,
+} from "./services/email-verification.service.js";
+import {
+    registrationRateLimiter,
+    verificationResendRateLimiter,
+    emailVerificationRateLimiter,
+} from "../../middleware/registration-rate-limit.js";
 import { Router } from "express";
 
 import { ResultBodyFactory } from "../../common/response/result-body-factory.js";
@@ -155,5 +170,70 @@ authRouter.post(
         }
 
         res.status(200).json(body);
+    },
+);
+
+authRouter.post(
+    "/register",
+    registrationRateLimiter,
+    requireTrustedOrigin,
+    requireJsonBody,
+    async (req, res) => {
+        const result = await register(parseRegisterInput(req.body));
+
+        const body = ResultBodyFactory.created(result);
+
+        body.path = req.baseUrl + req.path;
+        body.method = req.method;
+
+        body.requestId = res.locals.requestId;
+
+        res.status(201).json(body);
+    },
+);
+
+authRouter.post(
+    "/verify-email",
+    emailVerificationRateLimiter,
+    requireTrustedOrigin,
+    requireJsonBody,
+    async (req, res) => {
+        const input = parseVerifyEmailInput(req.body);
+        const result = await verifyEmail(input.token);
+
+        const body = ResultBodyFactory.ok(
+            result,
+            "Email verified. You can now sign in.",
+        );
+
+        body.path = req.baseUrl + req.path;
+        body.method = req.method;
+
+        body.requestId = res.locals.requestId;
+
+        res.status(200).json(body);
+    },
+);
+
+authRouter.post(
+    "/resend-verification",
+    verificationResendRateLimiter,
+    requireTrustedOrigin,
+    requireJsonBody,
+    async (req, res) => {
+        const input = parseResendVerificationInput(req.body);
+        const result = await resendVerificationEmail(input.email);
+
+        const body = ResultBodyFactory.ok(
+            result,
+            "If this account needs verification, an email will be sent. Please allow 60 seconds before requesting again.",
+        );
+
+        body.path = req.baseUrl + req.path;
+        body.method = req.method;
+
+        body.requestId = res.locals.requestId;
+
+        res.status(202).json(body);
     },
 );
