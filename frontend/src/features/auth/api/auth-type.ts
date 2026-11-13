@@ -3,15 +3,11 @@ export type AuthUserStatus =
     | "DISABLED"
     | "PENDING_VERIFICATION";
 
-export type AuthSessionRiskLevel = "LOW" | "MEDIUM" | "HIGH";
-
 export type AuthUser = {
     id: string;
     email: string;
     firstName: string;
     lastName: string;
-    roles: string[];
-    permissions: string[];
     status: AuthUserStatus;
     emailVerified: boolean;
 };
@@ -30,8 +26,6 @@ export type LoginResponse = {
     user: AuthUser;
     session: {
         sessionId: string;
-        newDevice: boolean;
-        riskLevel: AuthSessionRiskLevel;
     };
 };
 
@@ -45,9 +39,6 @@ export type MeResponse = {
     session: {
         sessionId: string;
         rememberMe: boolean;
-        trusted: boolean;
-        newDevice: boolean;
-        riskLevel: AuthSessionRiskLevel;
         issuedAt: string;
         lastUsedAt: string;
         expiresAt: string;

@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { errors, jwtVerify, SignJWT } from "jose";
+import {errors, JWTPayload, jwtVerify, SignJWT} from "jose";
 
-import { AppError } from "../../common/errors/app-error.js";
-import { jwtConfig } from "../../config/jwt.js";
+import { AppError } from "../../../common/errors/app-error.js";
+import { jwtConfig } from "../../../config/jwt.js";
 
 type AccessTokenInput = {
     userId: string;

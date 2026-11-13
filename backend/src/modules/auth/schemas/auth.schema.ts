@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { AppError } from "../../common/errors/app-error.js";
+import { AppError } from "../../../common/errors/app-error.js";
 
 export const loginSchema = z.strictObject({
     email: z.string()

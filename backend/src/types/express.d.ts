@@ -1,4 +1,4 @@
-import type { VerifiedAccessToken } from "../modules/auth/access-token.js";
+import type { VerifiedAccessToken } from "../modules/auth/security/access-token.js";
 
 declare global {
     namespace Express {

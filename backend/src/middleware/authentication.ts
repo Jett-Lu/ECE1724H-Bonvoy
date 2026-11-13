@@ -1,7 +1,7 @@
 import type {NextFunction, Request, Response,} from "express";
 
 import {AppError} from "../common/errors/app-error.js";
-import {authenticateAccessToken} from "../modules/auth/auth.service.js";
+import {authenticateAccessToken} from "../modules/auth/services/auth.service.js";
 
 export async function requireAuth(
     req: Request,

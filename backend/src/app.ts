@@ -6,6 +6,8 @@ import { AppError } from "./common/errors/app-error.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { requestBasicGuard } from "./middleware/request-basic-guard.js";
 import { requestIdMiddleware } from "./middleware/request-id.js";
+import {httpConfig} from "./config/http.js";
+import {authRouter} from "./modules/auth/auth.routes.js";
 
 const frontendOrigin = process.env.FRONTEND_ORIGIN;
 
@@ -20,13 +22,28 @@ app.use(requestIdMiddleware);
 app.use(helmet());
 
 app.use(cors({
-    origin: frontendOrigin,
+    origin: httpConfig.frontendOrigin,
     credentials: true,
-    methods: ["GET", "POST", "PUT", "DELETE", "PUT", "PATCH", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-Request-Id"],
-    exposedHeaders: ["X-Request-Id"],
-    }
-))
+    methods: [
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE",
+        "OPTIONS",
+    ],
+    allowedHeaders: [
+        "Content-Type",
+        "Authorization",
+        "X-Request-Id",
+    ],
+    exposedHeaders: [
+        "X-Request-Id",
+        "Retry-After",
+        "RateLimit",
+        "RateLimit-Policy",
+    ],
+}));
 
 app.use(requestBasicGuard);
 
@@ -40,6 +57,8 @@ app.get("/health", (_req, res) => {
         status: "ok",
     });
 });
+
+app.use("/api/auth", authRouter);
 
 app.use("/api", (_req, _res, next) => {
     next(new AppError({

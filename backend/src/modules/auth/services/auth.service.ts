@@ -1,8 +1,8 @@
-import { AppError } from "../../common/errors/app-error.js";
-import { prisma } from "../../lib/prisma.js";
+import { AppError } from "../../../common/errors/app-error.js";
+import { prisma } from "../../../lib/prisma.js";
 
-import { verifyAccessToken } from "./access-token.js";
-import type { VerifiedAccessToken } from "./access-token.js";
+import { verifyAccessToken } from "../security/access-token.js";
+import type { VerifiedAccessToken } from "../security/access-token.js";
 
 export async function authenticateAccessToken(
     token: string,
