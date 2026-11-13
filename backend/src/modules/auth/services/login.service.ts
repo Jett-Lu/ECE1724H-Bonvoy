@@ -1,50 +1,60 @@
 import { randomUUID } from "node:crypto";
 
-import { AppError } from "../../common/errors/app-error.js";
-import { authConfig } from "../../config/auth.js";
-import { prisma } from "../../lib/prisma.js";
+import { AppError } from "../../../common/errors/app-error.js";
+import { authConfig } from "../../../config/auth.js";
+import { prisma } from "../../../lib/prisma.js";
 
-import { issueAccessToken } from "./access-token.js";
-import type { LoginInput } from "./auth.schema.js";
+import { issueAccessToken } from "../security/access-token.js";
+import type { LoginInput } from "../schemas/auth.schema.js";
+
+import {
+    recordLoginFailure,
+    verifyLoginPassword,
+} from "./login-protection.js";
 
 import {
     generateOpaqueToken,
     hashOpaqueToken,
-} from "./opaque-token.js";
-
-import { verifyPassword } from "./password.js";
+} from "../security/opaque-token.js";
 
 export async function login(input: LoginInput) {
     const normalizedEmail = input.email.trim().toLowerCase();
 
-     const user = await prisma.authUser.findUnique({
-         where: {
-             emailNormalized: normalizedEmail,
-         },
-         select: {
-             id: true,
-             email: true,
-             firstName: true,
-             lastName: true,
-             passwordHash: true,
-             status: true,
-             emailVerified: true,
-             lockedUntil: true,
-         }
-     });
+    const user = await prisma.authUser.findUnique({
+        where: {
+            emailNormalized: normalizedEmail,
+        },
+        select: {
+            id: true,
+            email: true,
+            firstName: true,
+            lastName: true,
+            passwordHash: true,
+            status: true,
+            emailVerified: true,
+            lockedUntil: true,
+        },
+    });
 
-     if (!user) {
-         throw new AppError({
-             statusCode: 401,
-             code: "AUTH_INVALID_CREDENTIALS",
-             message: "Email or password is incorrect.",
-         });
-     }
+    const passwordMatch = await verifyLoginPassword(
+        input.password,
+        user?.passwordHash,
+    );
 
-     const passwordMatch = await verifyPassword(
-         input.password,
-         user.passwordHash
-     )
+    if (!user || !passwordMatch) {
+        if (user) {
+            await recordLoginFailure(
+                user.id,
+                user.passwordHash,
+            );
+        }
+
+        throw new AppError({
+            statusCode: 401,
+            code: "AUTH_INVALID_CREDENTIALS",
+            message: "Email or password is incorrect.",
+        });
+    }
 
     if (user.status === "DISABLED") {
         throw new AppError({
@@ -91,7 +101,9 @@ export async function login(input: LoginInput) {
         : authConfig.sessionTtlSeconds;
 
     const issuedAt = new Date();
-    const expiresAt = new Date(issuedAt.getTime() + sessionTtlSeconds * 1000);
+    const expiresAt = new Date(
+        issuedAt.getTime() + sessionTtlSeconds * 1000,
+    );
 
     const issuedAccessToken = await issueAccessToken({
         userId: user.id,
@@ -111,7 +123,7 @@ export async function login(input: LoginInput) {
                     },
                     {
                         lockedUntil: {
-                            lte: issuedAt
+                            lte: issuedAt,
                         },
                     },
                 ],
@@ -120,7 +132,7 @@ export async function login(input: LoginInput) {
                 failedLoginCount: 0,
                 lockedUntil: null,
                 lastLoginAt: issuedAt,
-            }
+            },
         });
 
         if (updateResult.count !== 1) {
@@ -140,7 +152,7 @@ export async function login(input: LoginInput) {
                 issuedAt,
                 lastUsedAt: issuedAt,
                 expiresAt,
-            }
+            },
         });
 
         return tx.authUser.findUniqueOrThrow({
@@ -165,9 +177,9 @@ export async function login(input: LoginInput) {
             session: {
                 sessionId,
             },
-            refreshToken,
-            refreshTokenExpiresAt: expiresAt,
-            rememberMe: input.rememberMe,
-        }
-    }
+        },
+        refreshToken,
+        refreshTokenExpiresAt: expiresAt,
+        rememberMe: input.rememberMe,
+    };
 }
