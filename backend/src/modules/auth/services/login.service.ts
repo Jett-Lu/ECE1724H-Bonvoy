@@ -27,8 +27,6 @@ export async function login(input: LoginInput) {
         select: {
             id: true,
             email: true,
-            firstName: true,
-            lastName: true,
             passwordHash: true,
             status: true,
             emailVerified: true,
@@ -155,19 +153,40 @@ export async function login(input: LoginInput) {
             },
         });
 
-        return tx.authUser.findUniqueOrThrow({
+        const account = await tx.authUser.findUniqueOrThrow({
             where: {
                 id: user.id,
             },
             select: {
                 id: true,
                 email: true,
-                firstName: true,
-                lastName: true,
+                userProfiles: {
+                    select: {
+                        firstName: true,
+                        lastName: true,
+                    },
+                },
                 status: true,
                 emailVerified: true,
             },
         });
+
+        if (!account.userProfiles) {
+            throw new AppError({
+                statusCode: 500,
+                code: "USER_PROFILE_MISSING",
+                message: "User profile is missing.",
+            });
+        }
+
+        return {
+            id: account.id,
+            email: account.email,
+            firstName: account.userProfiles.firstName,
+            lastName: account.userProfiles.lastName,
+            status: account.status,
+            emailVerified: account.emailVerified,
+        };
     });
 
     return {

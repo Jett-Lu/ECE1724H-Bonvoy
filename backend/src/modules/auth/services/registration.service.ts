@@ -38,28 +38,40 @@ export async function register(input: RegisterInput) {
     let user;
 
     try {
-        user = await prisma.authUser.create({
-            data: {
-                email,
-                emailNormalized,
-                passwordHash,
-                firstName: input.firstName,
-                lastName: input.lastName,
-                status: "PENDING_VERIFICATION",
-                emailVerified: false,
-                emailVerificationTokens: {
-                    create: {
-                        tokenHash: hashOpaqueToken(token),
-                        expiresAt,
-                    },
+        user = await prisma.$transaction(async (tx) => {
+            const account = await tx.authUser.create({
+                data: {
+                    email,
+                    emailNormalized,
+                    passwordHash,
+                    status: "PENDING_VERIFICATION",
+                    emailVerified: false,
                 },
-            },
-            select: {
-                id: true,
-                email: true,
-                status: true,
-                emailVerified: true,
-            },
+                select: {
+                    id: true,
+                    email: true,
+                    status: true,
+                    emailVerified: true,
+                },
+            });
+
+            await tx.userProfiles.create({
+                data: {
+                    userId: account.id,
+                    firstName: input.firstName,
+                    lastName: input.lastName,
+                },
+            });
+
+            await tx.emailVerificationToken.create({
+                data: {
+                    userId: account.id,
+                    tokenHash: hashOpaqueToken(token),
+                    expiresAt,
+                },
+            });
+
+            return account;
         });
     } catch (error) {
         if (

@@ -29,8 +29,12 @@ export async function getMe(identity: VerifiedAccessToken) {
                 select: {
                     id: true,
                     email: true,
-                    firstName: true,
-                    lastName: true,
+                    userProfiles: {
+                        select: {
+                            firstName: true,
+                            lastName: true,
+                        },
+                    },
                     status: true,
                     emailVerified: true,
                     lastLoginAt: true,
@@ -50,12 +54,20 @@ export async function getMe(identity: VerifiedAccessToken) {
         });
     }
 
+    if (!session.user.userProfiles) {
+        throw new AppError({
+            statusCode: 500,
+            code: "USER_PROFILE_MISSING",
+            message: "User profile is missing.",
+        });
+    }
+
     return {
         user: {
             id: session.user.id,
             email: session.user.email,
-            firstName: session.user.firstName,
-            lastName: session.user.lastName,
+            firstName: session.user.userProfiles.firstName,
+            lastName: session.user.userProfiles.lastName,
             status: session.user.status,
             emailVerified: session.user.emailVerified,
             lastLoginAt: session.user.lastLoginAt?.toISOString() ?? null,

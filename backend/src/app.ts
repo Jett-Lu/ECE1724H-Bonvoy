@@ -8,6 +8,7 @@ import { requestBasicGuard } from "./middleware/request-basic-guard.js";
 import { requestIdMiddleware } from "./middleware/request-id.js";
 import {httpConfig} from "./config/http.js";
 import {authRouter} from "./modules/auth/auth.routes.js";
+import {userRouter} from "./modules/user/user.route.js";
 
 const frontendOrigin = process.env.FRONTEND_ORIGIN;
 
@@ -59,6 +60,7 @@ app.get("/health", (_req, res) => {
 });
 
 app.use("/api/auth", authRouter);
+app.use("/api/user", userRouter);
 
 app.use("/api", (_req, _res, next) => {
     next(new AppError({

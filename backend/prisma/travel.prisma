@@ -1,0 +1,14 @@
+model Destination {
+    id      String @id @default(uuid()) @db.Uuid
+    slug    String @unique @db.VarChar(120)
+    name    String @db.VarChar(100)
+    country String @db.VarChar(100)
+    summary String @db.VarChar(1000)
+
+    tags String[] @default([])
+
+    createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+    updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+    @@map("destinations")
+}
