@@ -4,28 +4,30 @@ import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { ROUTES } from "@/lib/routes";
-import {useAuth} from "@/component/auth/auth-provider";
+import { useAuth } from "@/component/auth/auth-provider";
+import { authHref } from "@/features/auth/redirect";
 
-export default function AuthRequire({ children }: { children : ReactNode}) {
-    const authContext = useAuth();
+export default function AuthRequire({ children }: { children: ReactNode }) {
+    const { status } = useAuth();
     const router = useRouter();
     const pathname = usePathname();
 
     useEffect(() => {
-        if (authContext.status === "unauthenticated") {
-            router.replace(`${ROUTES.login}?redirect=${encodeURIComponent(pathname)}`);
+        if (status === "unauthenticated") {
+            const { search, hash } = window.location;
+            router.replace(authHref(ROUTES.login, pathname + search + hash));
         }
-    }, [authContext.status, pathname, router]);
+    }, [status, pathname, router]);
 
-    if (authContext.status === "loading") {
-        return (
-            <></>
-        );
-    }
-
-    if (authContext.status === "authenticated") {
+    if (status === "authenticated") {
         return <>{children}</>;
     }
 
-    return null;
+    return (
+        <div className="shell">
+            <p className="notice" role="status">
+                {status === "loading" ? "Checking your session…" : "Opening sign in…"}
+            </p>
+        </div>
+    );
 }

@@ -4,15 +4,18 @@ import {
     createContext,
     useEffect,
     useState,
-    type ReactNode, useContext, useCallback,
+    useContext,
+    useCallback,
+    type ReactNode,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
-import {listenSessionInvalid} from "@/lib/session/session-events";
-import {LoginResponse, MeResponse} from "@/features/auth/api/auth-type";
-import {runSingleRefreshToken} from "@/lib/request/request";
-import {clearAccessToken, getAccessToken, setAccessToken} from "@/lib/session/access-token";
-import {authApi} from "@/features/auth/api/auth-api";
-import {ApiError, isApiError} from "@/lib/api/api-erros";
+import { listenSessionInvalid } from "@/lib/session/session-events";
+import type { LoginResponse, MeResponse } from "@/features/auth/api/auth-type";
+import { runSingleRefreshToken, waitForActiveRefresh } from "@/lib/request/request";
+import { clearAccessToken, getAccessToken, getSessionVersion, setAccessToken } from "@/lib/session/access-token";
+import { authApi } from "@/features/auth/api/auth-api";
+import { resumeConversationStreams, stopConversationStreams } from "@/features/messages/conversation-stream";
 
 type AuthStatus =
     | "loading"
@@ -30,23 +33,10 @@ type AuthContextValue = {
     logout: () => Promise<void>;
 }
 
-const SESSION_INVALID_ERROR_CODES = new Set([
-    "AUTH_REFRESH_TOKEN_INVALID",
-    "AUTH_REFRESH_TOKEN_REVOKED",
-    "AUTH_SESSION_EXPIRED",
-    "AUTH_TOKEN_INVALID",
-    "AUTH_TOKEN_EXPIRED",
-    "AUTH_ACCESS_DENIED",
-    "AUTH_ADMIN_ACCESS_DENIED",
-]);
-
-export function isSessionInvalidError(error: unknown): error is ApiError {
-    return isApiError(error) && SESSION_INVALID_ERROR_CODES.has(error.code);
-}
-
 export const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode}): ReactNode {
+    const queryClient = useQueryClient();
     const [me, setMe] = useState<MeResponse | null>(null);
     const [status, setStatus] = useState<AuthStatus>("loading");
     
@@ -58,57 +48,80 @@ export function AuthProvider({ children }: { children: ReactNode}): ReactNode {
         return response;
     }, []);
     
-    const clearSession = useCallback(() => {
-        clearAccessToken();
+    const clearAccountCache = useCallback(() => {
+        const filters = { queryKey: ["account"] };
+        void queryClient.cancelQueries(filters);
+        queryClient.removeQueries(filters);
+        queryClient.getMutationCache().clear();
+    }, [queryClient]);
+
+    const resetAuthState = useCallback(() => {
+        stopConversationStreams();
+        clearAccountCache();
         setMe(null);
         setStatus("unauthenticated");
-    }, []);
-    
+    }, [clearAccountCache]);
+
+    const clearSession = useCallback(() => {
+        clearAccessToken();
+        resetAuthState();
+    }, [resetAuthState]);
+
     const createSession = async (loginResponse: LoginResponse) => {
+        stopConversationStreams();
         setAccessToken(loginResponse.accessToken);
+        clearAccountCache();
+        const version = getSessionVersion();
         
         try {
             await getMe();
+            if (getSessionVersion() === version) resumeConversationStreams();
         } catch (error) {
-            clearSession();
+            if (getSessionVersion() === version) clearSession();
             throw error;
         }
     };
     
     const restoreSession = useCallback(async () => {
+        const version = getSessionVersion();
         try {
             if (!getAccessToken()) {
                 await runSingleRefreshToken();
             }
-            
+
+            if (getSessionVersion() !== version) return;
             await getMe();
-        } catch (error) {
-            if (isSessionInvalidError(error)) {
-                console.error("Session invalid error:", error);
-            }
-            
-            clearSession();
-            return;
+            if (getSessionVersion() === version) resumeConversationStreams();
+        } catch {
+            if (getSessionVersion() === version) clearSession();
         }
-    }, [clearSession, getMe])
+    }, [clearSession, getMe]);
     
     async function logout() {
-        await authApi.logout();
-        
-        clearSession();
+        stopConversationStreams();
+        try {
+            await waitForActiveRefresh();
+        } catch {
+            // The server can still clear the cookie after a failed refresh.
+        }
+        const version = getSessionVersion();
+        try {
+            await authApi.logout();
+        } catch (error) {
+            if (getSessionVersion() === version && getAccessToken()) resumeConversationStreams();
+            throw error;
+        }
+        if (getSessionVersion() === version) clearSession();
     }
     
     useEffect(() => {
-        const unsubscribe = listenSessionInvalid(() => {
-            setMe(null);
-            setStatus("unauthenticated");
-        });
+        const unsubscribe = listenSessionInvalid(resetAuthState);
         
         // eslint-disable-next-line react-hooks/set-state-in-effect
         void restoreSession();
         
         return unsubscribe;
-    }, [restoreSession]);
+    }, [resetAuthState, restoreSession]);
     
     const value: AuthContextValue = {
         me,

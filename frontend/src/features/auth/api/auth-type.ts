@@ -29,6 +29,21 @@ export type LoginResponse = {
     };
 };
 
+export type RegisterInput = {
+    firstName: string;
+    lastName: string;
+    email: string;
+    password: string;
+};
+
+export type RegisterResponse = {
+    user: Pick<AuthUser, "id" | "email" | "status" | "emailVerified">;
+    verificationRequired: true;
+};
+
+export type VerifyEmailResponse = { result: "EMAIL_VERIFIED" };
+export type ResendVerificationResponse = { result: "VERIFICATION_EMAIL_REQUESTED" };
+
 export type MeResponse = {
     user: AuthUser & {
         lastLoginAt: string | null;

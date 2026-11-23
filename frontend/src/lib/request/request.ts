@@ -46,6 +46,10 @@ function isApiFieldError(value: unknown): value is ApiFieldError {
 let activeRefreshPromise: Promise<void> | null = null;
 let activeRefreshVersion: number | null = null;
 
+export async function waitForActiveRefresh() {
+    await activeRefreshPromise;
+}
+
 export function runSingleRefreshToken() {
     const sessionVersion = getSessionVersion();
     if (activeRefreshPromise && activeRefreshVersion === sessionVersion) return activeRefreshPromise;
