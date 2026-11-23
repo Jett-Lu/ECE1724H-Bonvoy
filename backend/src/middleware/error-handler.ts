@@ -42,7 +42,13 @@ export function errorHandler(
     } else if (
         err instanceof AppError &&
         err.statusCode === 503 &&
-        err.code === "MAIL_DELIVERY_FAILED"
+        (
+            err.code === "PLACE_SEARCH_NOT_CONFIGURED" ||
+            err.code === "PLACE_SERVICE_UNAVAILABLE" ||
+            err.code === "MAIL_DELIVERY_FAILED" ||
+            err.code === "STORAGE_NOT_CONFIGURED" ||
+            err.code === "STORAGE_UNAVAILABLE"
+        )
     ) {
         statusCode = err.statusCode;
         code = err.code;

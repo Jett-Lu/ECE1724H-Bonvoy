@@ -30,6 +30,14 @@ model AuthUser {
     passwordResetTokens     PasswordResetToken[]
     emailVerificationTokens EmailVerificationToken[]
     userProfiles            UserProfiles?
+    posts                   Post[]
+    comments                Comment[]
+    bookmarks               Bookmark[]
+    postLikes               PostLike[]
+    visits                  DestinationVisit[]
+
+    following UserFollow[] @relation("Following")
+    followers UserFollow[] @relation("Followers")
 
     @@map("auth_users")
 }

@@ -3,12 +3,18 @@ import cors from "cors";
 import helmet from "helmet";
 
 import { AppError } from "./common/errors/app-error.js";
+import { requireAuth } from "./middleware/authentication.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { requestBasicGuard } from "./middleware/request-basic-guard.js";
 import { requestIdMiddleware } from "./middleware/request-id.js";
 import {httpConfig} from "./config/http.js";
 import {authRouter} from "./modules/auth/auth.routes.js";
+import { authorRouter } from "./modules/user/author.route.js";
 import {userRouter} from "./modules/user/user.route.js";
+import { destinationRouter } from "./modules/destination/destination.route.js";
+import { commentRouter } from "./modules/post/comment.route.js";
+import { placeRouter } from "./modules/place/place.route.js";
+import { postRouter } from "./modules/post/post.route.js";
 
 const frontendOrigin = process.env.FRONTEND_ORIGIN;
 
@@ -60,7 +66,17 @@ app.get("/health", (_req, res) => {
 });
 
 app.use("/api/auth", authRouter);
+app.use("/api", requireAuth, (_req, res, next) => {
+    res.set("Cache-Control", "private, no-store");
+    next();
+});
+
 app.use("/api/user", userRouter);
+app.use("/api/user", authorRouter);
+app.use("/api/destinations", destinationRouter);
+app.use("/api/places", placeRouter);
+app.use("/api/posts", postRouter);
+app.use("/api/comments", commentRouter);
 
 app.use("/api", (_req, _res, next) => {
     next(new AppError({
