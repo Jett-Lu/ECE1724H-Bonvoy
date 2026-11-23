@@ -9,9 +9,9 @@ import { useAuth } from "@/component/auth/auth-provider";
 
 function Brand() {
     return (
-        <Link className="wordmark" href="/" aria-label="RoamCircle home">
+        <Link className="wordmark" href="/" aria-label="Bonvoy home">
             <Image src="/mountains.svg" width={42} height={28} alt="" priority />
-            <span>RoamCircle<span className="wordmark-period">.</span></span>
+            <span>Bonvoy<span className="wordmark-period">.</span></span>
         </Link>
     );
 }

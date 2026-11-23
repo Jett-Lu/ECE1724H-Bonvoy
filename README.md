@@ -1,6 +1,6 @@
-# RoamCircle / Bonvoy
+# Bonvoy
 
-RoamCircle is the Next.js travel journal UI. Bonvoy is the Express API, backed by PostgreSQL and Prisma. The integration uses the Team 21 backend contract from commit `7fbf9c6`, with its original routes and migrations.
+Bonvoy is a travel journal with a Next.js frontend and an Express API backed by PostgreSQL and Prisma. The integration uses the Team 21 backend contract from commit `7fbf9c6`, with its original routes and migrations.
 
 ## Local setup
 

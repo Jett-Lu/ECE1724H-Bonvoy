@@ -4,7 +4,7 @@ import { Footer, SiteNavigation } from "@/component/site/site-chrome";
 import "./globals.css";
 
 export const metadata: Metadata = {
-    title: { default: "RoamCircle — A travel journal", template: "%s | RoamCircle" },
+    title: { default: "Bonvoy — A travel journal", template: "%s | Bonvoy" },
     description: "Discover remarkable places and share the stories you bring home.",
     icons: { icon: "/mountains.svg" },
 };

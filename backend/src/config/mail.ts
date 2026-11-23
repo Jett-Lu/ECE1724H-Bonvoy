@@ -9,7 +9,7 @@ const mailEnvSchema = z.object({
     .trim()
     .min(1)
     .max(100)
-    .default("RoamCircle"),
+    .default("Bonvoy"),
 });
 
 export const mailEnv = mailEnvSchema.safeParse(process.env);

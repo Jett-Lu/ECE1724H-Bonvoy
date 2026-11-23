@@ -76,7 +76,7 @@ export function LoginForm() {
                     </form>
                     {verificationEmail && <ResendVerificationForm initialEmail={verificationEmail} />}
                     <p>
-                        New to RoamCircle?{" "}
+                        New to Bonvoy?{" "}
                         <Link className="text-link" href={authHref(ROUTES.register, returnPath)}>Create an account</Link>
                     </p>
                 </>
