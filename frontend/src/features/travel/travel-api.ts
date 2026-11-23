@@ -29,9 +29,18 @@ function withQuery(path: string, values: Record<string, string | number | null |
 const destPath = (id: string) => "/api/destinations/" + encodeURIComponent(id);
 const postPath = (id: string) => "/api/posts/" + encodeURIComponent(id);
 const pagination = ({ cursor, limit }: Pagination) => ({ page: cursor ?? "1", pageSize: limit ?? 20 });
-const covers: Record<string, string> = { banff: "/images/destinations/banff.webp", kyoto: "/images/destinations/kyoto.webp", dolomites: "/images/destinations/dolomites.webp" };
+const covers: Record<string, string> = {
+    banff: "/images/destinations/banff.webp",
+    kyoto: "/images/destinations/kyoto.webp",
+    dolomites: "/images/destinations/dolomites.webp",
+    lisbon: "/images/destinations/lisbon.webp",
+    "amalfi-coast": "/images/destinations/amalfi-coast.webp",
+    "cinque-terre": "/images/destinations/cinque-terre.webp",
+};
+export const destinationCoverPath = (slug: string) => covers[slug] ?? null;
+
 function destinationModel(destination: PlaceRef & Partial<ApiDestination>): Destination {
-    return { ...destination, summary: destination.summary ?? null, tags: destination.tags ?? [], coverImagePath: covers[destination.slug] ?? null };
+    return { ...destination, summary: destination.summary ?? null, tags: destination.tags ?? [], coverImagePath: destinationCoverPath(destination.slug) };
 }
 function postModel({ destination, content, excerpt, ...post }: ApiPost): Post {
     return { ...post, destination: destination ? destinationModel(destination) : null, caption: content ?? excerpt ?? "" };

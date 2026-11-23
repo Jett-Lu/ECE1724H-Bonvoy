@@ -51,6 +51,7 @@ export async function resolveDestination(
             slug: `${slugPrefix}-${randomUUID()}`,
             name: place.name,
             country: place.country,
+            tags: place.tags,
         }],
         skipDuplicates: true,
     });

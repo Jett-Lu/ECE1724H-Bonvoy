@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useAuth } from "@/component/auth/auth-provider";
 import { PlaceExplorer } from "./place-explorer";
 import { VisitControl } from "./social-actions";
-import { profileApi, profileKey } from "@/features/profile/profile-api";
+import { RestaurantDiscoveryLink } from "@/features/taste/restaurant-discovery";
+import { DestinationTaste } from "@/features/taste/taste-panel";
+import { useDestinationMatches } from "@/features/taste/taste-queries";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
@@ -17,35 +19,30 @@ const featured = ["banff", "kyoto", "dolomites"];
 
 export function FeaturedDestinations() {
     const viewerId = useViewerId();
-    const profile = useQuery({
-        queryKey: viewerId ? profileKey(viewerId) : ["profile-preview"],
-        queryFn: ({ signal }) => profileApi.get(signal),
-        enabled: Boolean(viewerId),
-    });
     const result = useQuery({
         queryKey: ["account", viewerId, "destinations", "featured"],
         enabled: Boolean(viewerId),
         queryFn: ({ signal }) => travelApi.destinations({ limit: 20 }, signal),
     });
 
-    const interests = new Set(profile.data?.interests.map(value => value.toLowerCase()));
     const list = result.data?.items ?? [];
-    const score = (place: (typeof list)[number]) => place.tags.filter(tag => interests.has(tag.toLowerCase())).length;
-    const personalized = list.some(place => score(place) > 0);
+    const matches = useDestinationMatches(viewerId, list.map(place => place.id));
+    const score = (place: (typeof list)[number]) => matches.get(place.id)?.match.score ?? 0;
+    const ranked = list.filter(place => score(place) >= 60).sort((first, second) => score(second) - score(first));
     const fallback = featured.map(slug => list.find(place => place.slug === slug)).filter(place => place !== undefined);
-    const cards = personalized ? [...list].sort((first, second) => score(second) - score(first)).slice(0, 3) :
-        fallback.length ? fallback : list.slice(0, 3);
+    const personalized = ranked.length > 0;
+    const cards = personalized ? ranked.slice(0, 3) : fallback.length ? fallback : list.slice(0, 3);
 
     if (!viewerId) return null;
     return <>
         <div className="section-heading">
             <div><h2 className="section-title" id="destination-title">{personalized ? "Recommended for you" : "Places to linger"}</h2></div>
-            <Link href="/explore" className="text-link">All destinations</Link>
+            <Link href={personalized ? "/recommendations" : "/explore"} className="text-link">{personalized ? "See all recommendations" : "All destinations"}</Link>
         </div>
         {result.isPending && <CardsLoading label="Loading destinations" />}
         {result.isError && <FailureNotice retry={() => void result.refetch()}>Destinations couldn’t be loaded.</FailureNotice>}
         {result.isSuccess && (cards.length ?
-            <div className="destination-grid featured-grid">{cards.map(place => <DestinationCard key={place.id} destination={place} />)}</div> :
+            <div className="destination-grid featured-grid">{cards.map(place => <DestinationCard key={place.id} destination={place} taste={matches.get(place.id)} />)}</div> :
             <div className="empty-panel"><p>There are no destinations in the guide yet.</p></div>)}
     </>;
 }
@@ -102,6 +99,7 @@ export function Explorer() {
         getNextPageParam: page => page.nextCursor ?? undefined,
     });
     const list = result.data?.pages.flatMap(page => page.items) ?? [];
+    const matches = useDestinationMatches(viewerId, list.map(place => place.id));
 
     if (!viewerId) return status === "loading" ? <CardsLoading label="Checking your session" /> : <Link className="text-link" href="/login?redirect=/explore">Sign in to explore</Link>;
     const storySearch = <form className="filters" role="search" aria-label="Find travel stories" action="/explore">
@@ -114,12 +112,13 @@ export function Explorer() {
     if (stories) return <>{storySearch}<h2 className="section-title">{postTag ? "Stories tagged #" + postTag : "Travel stories"}</h2><PostFeed q={postQ ?? undefined} tag={postTag} /></>;
     return <>
         <DestinationFilters key={q + ":" + tag} q={q} tag={tag} />
+        <RestaurantDiscoveryLink />
         <PlaceExplorer />
         {storySearch}
         {result.isPending && <CardsLoading label="Searching destinations" />}
         {result.isError && !result.data && <FailureNotice retry={() => void result.refetch()}>Destinations couldn’t be loaded.</FailureNotice>}
         {result.isSuccess && list.length === 0 && <div className="empty-panel"><p>No destinations match your search.</p><Link href="/explore" className="text-link">Clear filters</Link></div>}
-        <div className="destination-grid">{list.map(place => <DestinationCard key={place.id} destination={place} />)}</div>
+        <div className="destination-grid">{list.map(place => <DestinationCard key={place.id} destination={place} taste={matches.get(place.id)} />)}</div>
         {result.isFetchNextPageError && <FailureNotice>Could not load more destinations.</FailureNotice>}
         {result.hasNextPage && <MoreButton busy={result.isFetchingNextPage} action={() => void result.fetchNextPage()} />}
     </>;
@@ -152,6 +151,7 @@ export function DestinationDetail({ slug: id }: { slug: string }) {
         {destination.attribution && <small>{destination.attribution}</small>}
         <p className="lede detail-caption">{destination.summary}</p>
         {Boolean(destination.ratingCount) && <p>Average rating: {destination.averageRating?.toFixed(1)} · {destination.ratingCount} ratings</p>}
+        {viewerId && <DestinationTaste key={destination.id} viewerId={viewerId} id={destination.id} />}
         <VisitControl destinationId={destination.id} />
         <div className="chips" style={{ marginTop: "1rem" }}>
             {destination.tags.map(tag => <Link key={tag} className="chip" href={exploreHref("", tag.toLowerCase())}>{tagLabel(tag)}</Link>)}

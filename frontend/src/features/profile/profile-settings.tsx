@@ -4,6 +4,7 @@ import { useId, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/component/auth/auth-provider";
 import { FormError } from "@/component/auth/form-error";
+import { tasteKey } from "@/features/taste/taste-api";
 import { shouldRetryQuery } from "@/lib/query/query-retry";
 import { profileApi, profileKey, type Profile } from "./profile-api";
 import "./profile-settings.css";
@@ -107,6 +108,7 @@ function ProfileEditor({ profile }: { profile: Profile }) {
                 interests,
             });
             queryClient.setQueryData(profileKey(profile.id), updated);
+            void queryClient.invalidateQueries({ queryKey: tasteKey(profile.id) });
             setValues({
                 firstName: updated.firstName,
                 lastName: updated.lastName,

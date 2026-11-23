@@ -7,6 +7,8 @@ import { usePathname } from "next/navigation";
 import { Heart, MessageCircle, Mountain } from "lucide-react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/component/auth/auth-provider";
+import { MatchBadge } from "@/features/taste/match-badge";
+import type { TasteItem } from "@/features/taste/taste-api";
 import { describeFailure, postKey, refreshPosts, travelApi, type Destination, type Person, type Post } from "./travel-api";
 
 export function useViewerId() {
@@ -59,12 +61,13 @@ export function MoreButton({ busy, action, label = "Load more" }: { busy: boolea
     </div>;
 }
 
-export function DestinationCard({ destination }: { destination: Destination }) {
+export function DestinationCard({ destination, taste }: { destination: Destination; taste?: TasteItem }) {
     return <Link className="destination-card" href={"/destinations/" + destination.id}>
         <Picture src={destination.coverImagePath} alt="" />
         <div>
             <p className="eyebrow">{destination.country}</p>
             <h3>{destination.name}</h3>
+            {taste && <MatchBadge item={taste} showUnrated />}
         </div>
     </Link>;
 }

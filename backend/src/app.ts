@@ -10,11 +10,14 @@ import { requestIdMiddleware } from "./middleware/request-id.js";
 import {httpConfig} from "./config/http.js";
 import {authRouter} from "./modules/auth/auth.routes.js";
 import { authorRouter } from "./modules/user/author.route.js";
+import { circleRouter } from "./modules/circle/circle.route.js";
 import {userRouter} from "./modules/user/user.route.js";
 import { destinationRouter } from "./modules/destination/destination.route.js";
 import { commentRouter } from "./modules/post/comment.route.js";
 import { placeRouter } from "./modules/place/place.route.js";
 import { postRouter } from "./modules/post/post.route.js";
+import { comparisonRouter } from "./modules/taste/comparison.route.js";
+import { tasteRouter } from "./modules/taste/taste.route.js";
 
 const frontendOrigin = process.env.FRONTEND_ORIGIN;
 
@@ -77,6 +80,9 @@ app.use("/api/destinations", destinationRouter);
 app.use("/api/places", placeRouter);
 app.use("/api/posts", postRouter);
 app.use("/api/comments", commentRouter);
+app.use("/api/circles", circleRouter);
+app.use("/api/taste/comparisons", comparisonRouter);
+app.use("/api/taste", tasteRouter);
 
 app.use("/api", (_req, _res, next) => {
     next(new AppError({

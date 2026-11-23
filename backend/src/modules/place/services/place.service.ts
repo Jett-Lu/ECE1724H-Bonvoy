@@ -4,18 +4,30 @@ import { AppError } from "../../../common/errors/app-error.js";
 import { getGeoapifyApiKey } from "../../../config/geoapify.js";
 import { geoapifyPlaceIdSchema } from "../schemas/place.schemas.js";
 
-const placeSchema = z.object({
+export const placeSchema = z.object({
     place_id: geoapifyPlaceIdSchema,
     name: z.string().nullish(),
     address_line1: z.string().nullish(),
     address_line2: z.string().nullish(),
     formatted: z.string().nullish(),
     city: z.string().nullish(),
+    town: z.string().nullish().catch(undefined),
+    village: z.string().nullish().catch(undefined),
     state: z.string().nullish(),
     country: z.string().nullish(),
+    categories: z.array(z.string()).nullish().catch(undefined),
+    result_type: z.string().nullish().catch(undefined),
+    catering: z.object({ cuisine: z.string().nullish() }).nullish().catch(undefined),
     datasource: z.object({
         attribution: z.string().nullish(),
         sourcename: z.string().nullish(),
+        raw: z.object({
+            amenity: z.string().nullish(),
+            cuisine: z.string().nullish(),
+            natural: z.string().nullish(),
+            place: z.string().nullish(),
+            tourism: z.string().nullish(),
+        }).nullish().catch(undefined),
     }).nullish(),
 });
 
@@ -29,7 +41,7 @@ const detailsResponseSchema = z.object({
     })),
 });
 
-function placeUnavailable() {
+export function placeUnavailable() {
     return new AppError({
         statusCode: 503,
         code: "PLACE_SERVICE_UNAVAILABLE",
@@ -45,8 +57,8 @@ function placeNotFound() {
     });
 }
 
-async function requestGeoapify(
-    path: "/v1/geocode/autocomplete" | "/v2/place-details",
+export async function requestGeoapify(
+    path: "/v1/geocode/autocomplete" | "/v1/geocode/search" | "/v2/place-details" | "/v2/places",
     params: Record<string, string>,
 ): Promise<unknown> {
     const url = new URL(path, "https://api.geoapify.com");
@@ -76,7 +88,7 @@ async function requestGeoapify(
     }
 }
 
-function toSuggestion(place: z.infer<typeof placeSchema>) {
+export function toSuggestion(place: z.infer<typeof placeSchema>) {
     const name = place.name || place.address_line1 || place.formatted;
 
     if (!name) {
@@ -124,7 +136,7 @@ export async function searchPlaces(query: string) {
     return { items };
 }
 
-export async function getPlaceDetails(placeId: string) {
+export async function getPlaceRecord(placeId: string) {
     const response = await requestGeoapify("/v2/place-details", {
         id: placeId,
         features: "details",
@@ -145,7 +157,11 @@ export async function getPlaceDetails(placeId: string) {
         throw placeUnavailable();
     }
 
-    const details = record.data;
+    return record.data;
+}
+
+export async function getPlaceDetails(placeId: string) {
+    const details = await getPlaceRecord(placeId);
     const suggestion = toSuggestion(details);
     if (!suggestion) {
         throw placeUnavailable();
@@ -156,5 +172,33 @@ export async function getPlaceDetails(placeId: string) {
         canonicalPlaceId: details.place_id,
         placeId,
         country: details.country ?? null,
+        tags: destinationTags(details),
     };
+}
+
+function destinationTags(place: z.infer<typeof placeSchema>) {
+    const tags = new Set<string>();
+    const raw = place.datasource?.raw;
+    const categories = place.categories ?? [];
+    if (["city", "town"].includes(raw?.place ?? place.result_type ?? "")) {
+        tags.add("city");
+    }
+    if (categories.some(category => /^(?:natural|national_park|leisure\.park)(?:\.|$)/.test(category))) {
+        tags.add("nature");
+    }
+    if (raw?.natural === "peak" || categories.some(category => /^natural\.(?:mountain|peak)(?:\.|$)/.test(category))) {
+        tags.add("mountains");
+        tags.add("nature");
+    }
+    if (raw?.natural === "beach" || categories.some(category => /^natural\.(?:beach|coast)(?:\.|$)/.test(category))) {
+        tags.add("coast");
+        tags.add("nature");
+    }
+    if (raw?.tourism === "museum" || categories.some(category => /^(?:heritage|entertainment\.(?:culture|museum))(?:\.|$)/.test(category))) {
+        tags.add("culture");
+    }
+    if (raw?.amenity === "restaurant" || categories.some(category => /^catering(?:\.|$)/.test(category))) {
+        tags.add("food");
+    }
+    return [...tags];
 }

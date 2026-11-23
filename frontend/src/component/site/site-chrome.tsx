@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Compass, House, PenLine, UserRound } from "lucide-react";
+import { Compass, House, PenLine, Sparkles, UserRound, UsersRound } from "lucide-react";
 import { useAuth } from "@/component/auth/auth-provider";
 
 function Brand() {
@@ -17,16 +17,25 @@ function Brand() {
 }
 
 function matches(pathname: string, href: string) {
+    if (href === "/explore" && (pathname === "/restaurants" || pathname.startsWith("/restaurants/") || pathname.startsWith("/destinations/"))) {
+        return true;
+    }
     return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(href + "/");
 }
 
 function Navigation({ pathname }: { pathname: string }) {
     const { me, status } = useAuth();
     const signedIn = status === "authenticated";
-    const navLinks = [
+    const discoveryLinks = [
         { href: "/", label: "Home", icon: House },
         { href: "/explore", label: "Explore", icon: Compass },
+        { href: "/recommendations", label: "For You", icon: Sparkles },
+        { href: "/circles", label: "Circles", icon: UsersRound },
+    ];
+    const mobileLinks = [
+        ...discoveryLinks.slice(0, 2),
         { href: "/posts/new", label: "Post", icon: PenLine },
+        ...discoveryLinks.slice(2),
         { href: signedIn ? "/profile" : "/login", label: signedIn ? "Profile" : "Sign in", icon: UserRound },
     ];
 
@@ -36,14 +45,14 @@ function Navigation({ pathname }: { pathname: string }) {
                 <div className="shell site-header-inner">
                     <Brand />
                     <nav className="desktop-nav" aria-label="Main navigation">
-                        {navLinks.filter(({ label }) => ["Home", "Explore"].includes(label)).map(({ href, label }) => (
+                        {discoveryLinks.map(({ href, label }) => (
                             <Link key={href} href={href} aria-current={matches(pathname, href) ? "page" : undefined}>{label}</Link>
                         ))}
                     </nav>
                     <div className="header-actions">
                         <Link href={signedIn ? "/profile" : "/login"} className="header-account">
                             <UserRound size={17} aria-hidden="true" />
-                            {me?.user.firstName || "Sign in"}
+                            <span>{me?.user.firstName || "Sign in"}</span>
                         </Link>
                         <Link href="/posts/new" className="button button-primary header-write">
                             <PenLine size={16} aria-hidden="true" /> Write a post
@@ -52,7 +61,7 @@ function Navigation({ pathname }: { pathname: string }) {
                 </div>
             </header>
             <nav className="mobile-nav" aria-label="Main navigation">
-                {navLinks.map(({ href, label, icon: Icon }) => (
+                {mobileLinks.map(({ href, label, icon: Icon }) => (
                     <Link className={label === "Post" ? "mobile-write" : undefined} key={label} href={href} aria-current={matches(pathname, href) ? "page" : undefined}>
                         <Icon size={20} aria-hidden="true" />
                         {label}

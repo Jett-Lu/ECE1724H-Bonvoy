@@ -4,7 +4,9 @@ import type { FormEvent, ReactNode } from "react";
 import { useState } from "react";
 import Link from "next/link";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { FriendProfileAction } from "@/features/circles/friend-actions";
 import { isApiError } from "@/lib/api/api-erros";
+import { tasteKey } from "@/features/taste/taste-api";
 import { request } from "@/lib/request/request";
 import { describeFailure } from "./travel-api";
 import { FailureNotice, MoreButton, PostFeed, useViewerId } from "./travel-ui";
@@ -130,6 +132,7 @@ export function AuthorProfile({ id }: { id: string }) {
                     disabled={follow.isPending || profile.isFetching} onClick={() => follow.mutate(!author.isFollowing)}>
                     {author.isFollowing ? "Unfollow" : "Follow"}
                 </button>}
+                {author.id !== viewerId && <FriendProfileAction viewerId={viewerId} person={author} />}
             </div>
             {follow.isError && <p className="field-error" role="alert">{describeFailure(follow.error, "Could not update follow.")}</p>}
         </header>
@@ -189,7 +192,7 @@ function VisitEditor({ destinationId, existing, disabled, save, remove }: {
         save(rating === "" ? null : Number(rating));
     }
     return <form className="form-panel" onSubmit={submit}>
-        <label className="field" htmlFor={"visit-rating-" + destinationId}>Your rating
+        <label className="field" htmlFor={"visit-rating-" + destinationId}>Visit score (optional)
             <select id={"visit-rating-" + destinationId} value={rating} disabled={disabled} onChange={event => setRating(event.target.value)}>
                 <option value="">No rating</option>
                 {[1, 2, 3, 4, 5].map(score => <option key={score} value={score}>{score}/5</option>)}
@@ -219,6 +222,8 @@ export function VisitControl({ destinationId }: { destinationId: string }) {
                 client.invalidateQueries({ queryKey: activityKey(viewerId, "visits") }),
                 client.invalidateQueries({ queryKey: ["destinations"] }),
                 client.invalidateQueries({ queryKey: ["account", viewerId, "destinations"] }),
+                client.invalidateQueries({ queryKey: ["account", viewerId, "destination", destinationId] }),
+                client.invalidateQueries({ queryKey: tasteKey(viewerId) }),
             ]);
         },
     });

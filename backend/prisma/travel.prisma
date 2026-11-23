@@ -18,6 +18,7 @@ model Destination {
 
     posts  Post[]
     visits DestinationVisit[]
+    tasteRatings DestinationTasteRating[]
 
     @@unique([provider, externalPlaceId])
     @@unique([provider, canonicalPlaceId])

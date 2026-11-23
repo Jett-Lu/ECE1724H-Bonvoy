@@ -35,9 +35,16 @@ model AuthUser {
     bookmarks               Bookmark[]
     postLikes               PostLike[]
     visits                  DestinationVisit[]
+    destinationTasteRatings DestinationTasteRating[]
+    restaurantTasteRatings  RestaurantTasteRating[]
 
     following UserFollow[] @relation("Following")
     followers UserFollow[] @relation("Followers")
+
+    friendshipsAsFirst  Friendship[]        @relation("FriendshipFirst")
+    friendshipsAsSecond Friendship[]        @relation("FriendshipSecond")
+    ownedTravelGroups   TravelGroup[]       @relation("TravelGroupOwner")
+    travelGroupMembers  TravelGroupMember[]
 
     @@map("auth_users")
 }
