@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { PostSharing } from "./post-sharing";
 import { PenLine, Trash2 } from "lucide-react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/component/auth/auth-provider";
@@ -138,6 +139,7 @@ export function PostDetail({ id }: { id: string }) {
             {owner && <PostOwnerActions post={post} />}
         </div>
         {post.destination && <section className="detail-section"><h2 className="section-title">Rate your visit to {post.destination.name}</h2><VisitControl destinationId={post.destination.id} /></section>}
+        <PostSharing post={post} />
         <Comments key={viewerId ?? "guest"} id={id} viewerId={viewerId} />
     </article>;
 }

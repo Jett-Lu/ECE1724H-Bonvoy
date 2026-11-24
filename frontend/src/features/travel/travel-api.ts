@@ -67,6 +67,7 @@ export const travelApi = {
         return request<{ image: ImageMetadata }>(postPath(id) + "/image", { method: "PUT", body });
     },
     imageUrl: (id: string, signal?: AbortSignal) => request<{ url: string; expiresAt: string }>(postPath(id) + "/image-url", { signal }),
+    downloadImageUrl: (id: string) => request<{ url: string; expiresAt: string }>(postPath(id) + "/image-url?download=true"),
     deletePost: (id: string) => request(postPath(id), { method: "DELETE" }),
     comments: async (id: string, cursor: string | null, signal?: AbortSignal) =>
         pageModel(await request<ApiPage<ApiComment>>(withQuery(postPath(id) + "/comments", pagination({ cursor })), { signal }), commentModel),

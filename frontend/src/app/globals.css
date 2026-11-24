@@ -338,3 +338,12 @@ dialog::backdrop { background: #14282080; }
 @media (max-width: 660px) {
     .mobile-nav { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
+.detail-caption, .post-card-caption, .comment-list p { overflow-wrap: anywhere; }
+.post-actions { flex-wrap: wrap; }
+@media (max-width: 660px) {
+    .post-actions .button, .filter-chips .chip { min-height: 44px; }
+    .field input, .field textarea, .field select { font-size: 16px; }
+    .field { min-width: 0; }
+    .message-form { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+    body:has(input:focus, textarea:focus, select:focus) .mobile-nav { display: none; }
+}

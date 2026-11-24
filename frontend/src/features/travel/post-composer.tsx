@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnsavedChanges } from "@/lib/forms/use-unsaved-changes";
 import { useState, useEffect, useRef, type FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -46,6 +47,61 @@ function Composer({ viewerId, existing, preferred }: { viewerId: string; existin
     const [imageError, setImageError] = useState<unknown>(null);
     const fileInput = useRef<HTMLInputElement>(null);
     const active = useRef(false);
+    const draftKey = "bonvoy:draft:" + viewerId + ":" + (existing?.id ?? "new");
+    const [recovered, setRecovered] = useState<string | null>(null);
+    const [draftReady, setDraftReady] = useState(false);
+    const [draftNotice, setDraftNotice] = useState("");
+    const [baseline] = useState(() => JSON.stringify({ title, caption, tags, selection }));
+    const currentDraft = JSON.stringify({ title, caption, tags, selection });
+    const dirty = currentDraft !== baseline || Boolean(photo);
+    useUnsavedChanges(dirty && !savedPost);
+
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            try { setRecovered(sessionStorage.getItem(draftKey)); }
+            catch { setDraftNotice("Draft recovery is unavailable in this browser."); }
+            setDraftReady(true);
+        }, 0);
+        return () => clearTimeout(timer);
+    }, [draftKey]);
+
+    useEffect(() => {
+        if (!draftReady || recovered || savedPost) return;
+        try {
+            if (dirty) sessionStorage.setItem(draftKey, currentDraft);
+            else sessionStorage.removeItem(draftKey);
+        } catch {
+            const timer = setTimeout(() => setDraftNotice("Your browser could not save this draft. Keep this page open until you publish."), 0);
+            return () => clearTimeout(timer);
+        }
+    }, [draftReady, recovered, savedPost, dirty, currentDraft, draftKey]);
+
+    function restoreDraft() {
+        try {
+            const draft = JSON.parse(recovered || "{}");
+            if (typeof draft.title !== "string" || draft.title.length > 120 ||
+                typeof draft.caption !== "string" || draft.caption.length > 10000 ||
+                !Array.isArray(draft.tags) || draft.tags.length > 5 ||
+                !draft.tags.every((tag: unknown) => typeof tag === "string" && tagOptions.includes(tag)) ||
+                (draft.selection !== null && (!draft.selection || !["local", "external"].includes(draft.selection.kind) ||
+                    typeof draft.selection.id !== "string"))) throw new Error("Invalid draft");
+            const location: Selection | null = draft.selection ? { kind: draft.selection.kind, id: draft.selection.id, label: typeof draft.selection.label === "string" ? draft.selection.label : undefined, attribution: typeof draft.selection.attribution === "string" ? draft.selection.attribution : undefined } : null;
+            setTitle(draft.title);
+            setCaption(draft.caption);
+            setTags(draft.tags);
+            setTagsChanged(true);
+            setSelection(location);
+            setDraftNotice("Draft restored. Reselect any photo before publishing.");
+        } catch { setDraftNotice("This draft could not be restored."); }
+        setRecovered(null);
+    }
+
+    function clearDraft() {
+        try { sessionStorage.removeItem(draftKey); }
+        catch { setDraftNotice("Could not clear browser draft storage."); }
+        setRecovered(null);
+    }
+
     const chooser = search.trim();
     const localId = selection?.kind === "local" ? selection.id : "";
 
@@ -88,6 +144,8 @@ function Composer({ viewerId, existing, preferred }: { viewerId: string; existin
     const mutation = useMutation({
         mutationFn: async ({ input, file, saved }: { input: PostInput; file: File | null; saved: Post | null }) => {
             const post = saved ?? await travelApi.savePost(input, existing?.id);
+            setSavedPost(post);
+            clearDraft();
             if (!file) return { post };
             try {
                 const result = await travelApi.uploadImage(post.id, file);
@@ -156,6 +214,12 @@ function Composer({ viewerId, existing, preferred }: { viewerId: string; existin
             <p className="lede">Share a place, a moment, or a detail worth remembering.</p>
         </header>
         <div className="form-panel">
+            {recovered && <div className="preview-notice"><p>An unfinished draft is available for this account and tab.</p>
+                <button type="button" className="button button-secondary" onClick={restoreDraft}>Restore draft</button>{" "}
+                <button type="button" className="button button-secondary" onClick={clearDraft}>Discard draft</button>
+            </div>}
+            <p className="field-hint">Text drafts recover after refresh in this tab. Photos must be selected again.</p>
+            {draftNotice && <p role="status">{draftNotice}</p>}
             <form onSubmit={submit}>
                 <fieldset className="grid min-w-0 gap-4" disabled={Boolean(savedPost) || mutation.isPending}>
                     <label className="field">Title
