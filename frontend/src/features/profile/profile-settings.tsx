@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { PersonAvatar } from "@/features/travel/travel-ui";
 import { useId, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/component/auth/auth-provider";
@@ -37,7 +39,10 @@ export function ProfileSettings() {
     return (
         <section className="shell page-section profile-settings" aria-labelledby="profile-title">
             <header className="page-heading">
+                {profile.data && <PersonAvatar person={profile.data} />}
                 <h1 className="editorial-title" id="profile-title">Your profile</h1>
+                <div className="profile-links"><Link className="text-link" href="/saved">Saved stories</Link><Link className="text-link" href="/messages">Messages preview</Link><Link className="text-link" href="/circles">Travel circles</Link><Link className="text-link" href="/recommendations">For you</Link>
+                {userId && <Link className="text-link" href={"/authors/" + userId}>View public profile</Link>}</div>
             </header>
             <div className="profile-settings-grid">
                 {profile.data ? (

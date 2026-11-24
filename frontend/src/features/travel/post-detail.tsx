@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { PenLine, Trash2 } from "lucide-react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/component/auth/auth-provider";
-import { BookmarkButton } from "./social-actions";
+import { VisitControl, BookmarkButton } from "./social-actions";
 import { isApiError } from "@/lib/api/api-erros";
 import { describeFailure, postKey, refreshPosts, travelApi, type Post } from "./travel-api";
 import { CardsLoading, FailureNotice, LikeButton, LocalDate, MoreButton, PersonAvatar, Picture, usePostImage, useViewerId } from "./travel-ui";
@@ -137,6 +137,7 @@ export function PostDetail({ id }: { id: string }) {
             <BookmarkButton postId={post.id} />
             {owner && <PostOwnerActions post={post} />}
         </div>
+        {post.destination && <section className="detail-section"><h2 className="section-title">Rate your visit to {post.destination.name}</h2><VisitControl destinationId={post.destination.id} /></section>}
         <Comments key={viewerId ?? "guest"} id={id} viewerId={viewerId} />
     </article>;
 }

@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Compass, House, PenLine, Sparkles, UserRound, UsersRound } from "lucide-react";
+import { Bookmark, MessageCircle, Compass, House, PenLine, Sparkles, UserRound, UsersRound } from "lucide-react";
 import { useAuth } from "@/component/auth/auth-provider";
 
 function Brand() {
@@ -31,11 +31,13 @@ function Navigation({ pathname }: { pathname: string }) {
         { href: "/explore", label: "Explore", icon: Compass },
         { href: "/recommendations", label: "For You", icon: Sparkles },
         { href: "/circles", label: "Circles", icon: UsersRound },
+        { href: "/messages", label: "Messages", icon: MessageCircle },
+        { href: "/saved", label: "Saved", icon: Bookmark },
     ];
     const mobileLinks = [
         ...discoveryLinks.slice(0, 2),
         { href: "/posts/new", label: "Post", icon: PenLine },
-        ...discoveryLinks.slice(2),
+        { href: "/messages", label: "Messages", icon: MessageCircle },
         { href: signedIn ? "/profile" : "/login", label: signedIn ? "Profile" : "Sign in", icon: UserRound },
     ];
 

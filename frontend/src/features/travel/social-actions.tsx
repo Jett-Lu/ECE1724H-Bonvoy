@@ -9,7 +9,7 @@ import { isApiError } from "@/lib/api/api-erros";
 import { tasteKey } from "@/features/taste/taste-api";
 import { request } from "@/lib/request/request";
 import { describeFailure } from "./travel-api";
-import { FailureNotice, MoreButton, PostFeed, useViewerId } from "./travel-ui";
+import { FailureNotice, LocalDate, MoreButton, PersonAvatar, PostFeed, useViewerId } from "./travel-ui";
 
 type Page<T> = { items: T[]; page: number; pageSize: number; total: number };
 type PlaceSummary = { id: string; name: string; country: string | null; attribution: string | null };
@@ -119,7 +119,7 @@ export function AuthorProfile({ id }: { id: string }) {
     const author = profile.data;
     return <>
         <header className="page-heading">
-            <p className="eyebrow">Traveler profile</p>
+            <PersonAvatar person={author} /><p className="eyebrow">Traveler profile</p>
             <h1 className="editorial-title">{name(author)}</h1>
             {author.bio && <p className="lede">{author.bio}</p>}
             <div className="inline-actions">
@@ -169,10 +169,34 @@ function ActivityList<T>({ kind, heading, row, itemKey }: {
     </section>;
 }
 
+function SavedStoryRow({ item }: { item: Saved }) {
+    const viewerId = useViewerId();
+    const client = useQueryClient();
+    const remove = useMutation({
+        mutationFn: () => request(postPath(item.post.id) + "/bookmark", { method: "DELETE" }),
+        onSuccess: () => client.invalidateQueries({ queryKey: activityKey(viewerId, "bookmarks") }),
+    });
+    return <div className="saved-story-row">
+        <div><Link className="text-link" href={"/posts/" + item.post.id}>{item.post.title}</Link>
+            <small>{item.post.destination?.name} · Saved <LocalDate value={item.createdAt} /></small></div>
+        <button type="button" className="button button-secondary" disabled={remove.isPending} onClick={() => remove.mutate()}>Remove bookmark</button>
+        {remove.isError && <p role="alert" className="field-error">{describeFailure(remove.error, "Could not remove bookmark.")}</p>}
+    </div>;
+}
+
+export function SavedStories() {
+    return <ActivityList<Saved> kind="bookmarks" heading="Bookmarked stories" itemKey={item => item.post.id}
+        row={item => <SavedStoryRow item={item} />} />;
+}
+
+export function MyStories() {
+    const viewerId = useViewerId();
+    return viewerId ? <section className="detail-section"><h2 className="section-title">Your travel stories</h2><PostFeed authorId={viewerId} /></section> : null;
+}
+
 export function MyActivity() {
     return <>
-        <ActivityList<Saved> kind="bookmarks" heading="Bookmarked stories" itemKey={item => item.post.id}
-            row={item => <Link className="text-link" href={"/posts/" + item.post.id}>{item.post.title}</Link>} />
+        <SavedStories />
         <ActivityList<Visit> kind="visits" heading="Visited places" itemKey={item => item.destinationId}
             row={item => <><Link className="text-link" href={"/destinations/" + item.destinationId}>{item.destination.name}</Link>
                 {item.rating !== null && <span> · {item.rating}/5</span>}</>} />
