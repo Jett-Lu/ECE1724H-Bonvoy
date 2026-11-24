@@ -58,3 +58,25 @@ check; live service verification needs a verified test account and configured AP
 Manual demo: sign in, search a destination, create a story and upload one photo,
 open the story, rate its destination, visit the author, bookmark the story and
 remove it from Saved. Open Messages to demonstrate the labelled preview.
+
+## Drafts and post utilities
+
+Text, tags and selected destinations are stored in sessionStorage under an
+account-specific and post-specific key. Recovery is offered after refresh in the
+same tab. Photos are excluded from browser storage and must be selected again.
+The draft is cleared as soon as the server saves the post, including when a
+subsequent photo upload fails. Storage failures display a notice.
+
+Unsaved form changes trigger confirmation for ordinary link navigation and the
+browser's refresh/close warning. Browser history navigation and operating-system
+termination do not reliably offer confirmation; same-tab post drafts provide
+recovery on return. Profile edits are not persisted as drafts.
+
+Post sharing uses native sharing when available, then clipboard copy, then a
+selectable URL. Cancelling native sharing does not copy a link. Photo downloads
+request a fresh signed attachment link from the existing API; expired links must
+be requested again.
+
+The expanded smoke-composer script also checks draft recovery, navigation
+cancellation, failed login, bookmarks, visit scores, attachment URLs, clipboard
+fallback and native-share cancellation. All API responses in this test are fixtures.

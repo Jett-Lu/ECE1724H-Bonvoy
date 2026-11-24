@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnsavedChanges } from "@/lib/forms/use-unsaved-changes";
 import Link from "next/link";
 import { PersonAvatar } from "@/features/travel/travel-ui";
 import { useId, useState, type FormEvent } from "react";
@@ -89,6 +90,9 @@ function ProfileEditor({ profile }: { profile: Profile }) {
     const [isSaving, setIsSaving] = useState(false);
     const [saved, setSaved] = useState(false);
     const [saveError, setSaveError] = useState<unknown>(null);
+
+    useUnsavedChanges(values.firstName !== profile.firstName || values.lastName !== profile.lastName ||
+        values.bio !== (profile.bio ?? "") || values.interests !== profile.interests.join(", "));
 
     function edit(field: keyof typeof values, value: string) {
         setValues((current) => ({ ...current, [field]: value }));

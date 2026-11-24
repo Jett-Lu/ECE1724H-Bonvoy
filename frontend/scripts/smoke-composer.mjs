@@ -19,6 +19,10 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR
 const post = { id: postId, title: "A synthetic story", content: "Fixture only #hiking", tags: ["hiking"], author, destination: null, createdAt, updatedAt: createdAt, likeCount: 0, image: null };
 const requests = { posts: [], uploads: [], edits: [] };
 const unexpected = [];
+let bookmarked = false;
+let rating = null;
+let signedIn = true;
+let downloadRequested = false;
 let releaseOld;
 let finishOld;
 const oldCanReply = new Promise(resolve => { releaseOld = resolve; });
@@ -43,6 +47,8 @@ try {
         if (method === "OPTIONS") return route.fulfill({ status: 204, headers });
         const ok = (data, status = 200) => route.fulfill({ status, headers, json: { success: true, code: "SUCCESS", message: "Success", data } });
         const fail = (status, code, message) => route.fulfill({ status, headers, json: { success: false, code, message, data: null } });
+        if (path === "/api/auth/login") return fail(401, "AUTH_INVALID_CREDENTIALS", "Invalid email or password.");
+        if (path === "/api/auth/token/refresh" && !signedIn) return fail(401, "AUTH_REFRESH_TOKEN_INVALID", "Sign in again.");
         if (path === "/api/auth/token/refresh") return ok({ accessToken: "synthetic-test-value" });
         if (path === "/fixture.png") return route.fulfill({ status: 200, headers, contentType: "image/png", body: png });
         if (request.headers().authorization !== "Bearer synthetic-test-value") {
@@ -78,11 +84,16 @@ try {
             return ok(post);
         }
         if (method === "GET" && path === "/api/posts/" + postId) return ok(post);
-        if (method === "GET" && path === "/api/posts/" + postId + "/image-url") return ok({ url: api.origin + "/fixture.png", expiresAt: "2099-01-01T00:00:00.000Z" });
+        if (method === "GET" && path === "/api/posts/" + postId + "/image-url") {
+            if (url.searchParams.get("download") === "true") downloadRequested = true;
+            return ok({ url: api.origin + "/fixture.png", expiresAt: "2099-01-01T00:00:00.000Z" });
+        }
         if (path.endsWith("/comments")) return ok({ items: [], page: 1, pageSize: 20, total: 0 });
         if (path.endsWith("/like")) return ok({ postId, liked: false });
-        if (path.endsWith("/bookmark")) return ok({ postId, bookmarked: false });
-        if (path === "/api/user/me/bookmarks") return ok({ items: [], page: 1, pageSize: 20, total: 0 });
+        if (path.endsWith("/bookmark")) { bookmarked = method === "PUT"; return ok({ postId, bookmarked }); }
+        if (path === "/api/user/me/visits") return ok({ items: rating === null ? [] : [{ destinationId: localId, rating, createdAt, destination: saved }], page: 1, pageSize: 20, total: rating === null ? 0 : 1 });
+        if (path === "/api/destinations/" + localId + "/visit") { rating = request.postDataJSON().rating; return ok({ destinationId: localId, rating, createdAt }); }
+        if (path === "/api/user/me/bookmarks") return ok({ items: bookmarked ? [{ createdAt, post }] : [], page: 1, pageSize: 20, total: Number(bookmarked) });
         unexpected.push(method + " " + path);
         return fail(404, "TEST_ROUTE_NOT_FOUND", "Unhandled fixture route.");
     });
@@ -91,6 +102,15 @@ try {
     await page.goto(new URL("/posts/new?destination=" + localId, frontend).href);
     await page.getByLabel("Title", { exact: true }).fill(post.title);
     await page.getByRole("textbox", { name: /^Story/ }).fill(post.content);
+    page.on("dialog", dialog => dialog.accept());
+    await page.reload();
+    await page.getByRole("button", { name: "Restore draft", exact: true }).click();
+    assert.equal(await page.getByLabel("Title", { exact: true }).inputValue(), post.title);
+    assert.equal(await page.getByRole("textbox", { name: /^Story/ }).inputValue(), post.content);
+    page.removeAllListeners("dialog");
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("link", { name: "Cancel", exact: true }).click();
+    assert.match(page.url(), /posts\/new/);
     const search = page.getByLabel("Find a destination");
     const oldSent = page.waitForRequest(request => new URL(request.url()).searchParams.get("q") === "old location");
     await search.fill("old location");
@@ -106,6 +126,7 @@ try {
     await page.getByRole("alert").filter({ hasText: "Your story was saved" }).waitFor();
     assert.deepEqual(requests.posts, [{ title: post.title, content: post.content, tags: [], placeId: "selected_fixture_42" }]);
     assert.equal(requests.uploads.length, 1);
+    assert.equal(await page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith("bonvoy:draft:")).length), 0);
     await page.getByRole("button", { name: "Retry photo upload" }).click();
     await page.waitForURL("**/posts/" + postId);
     await page.getByRole("heading", { name: post.title }).waitFor();
@@ -126,8 +147,55 @@ try {
     await page.waitForURL("**/posts/" + postId);
     await page.getByRole("article").getByText("Edited fixture without hashtag", { exact: true }).waitFor();
     assert.deepEqual(requests.edits, [{ title: post.title, content: "Edited fixture without hashtag" }], "untouched categories are left to the server");
+    await page.getByRole("button", { name: "Download photo", exact: true }).click();
+    await page.getByRole("link", { name: "Save photo to your device" }).waitFor();
+    assert.equal(downloadRequested, true);
+    await page.getByRole("button", { name: "Bookmark", exact: true }).click();
+    await page.getByRole("button", { name: "Remove bookmark", exact: true }).waitFor();
+    assert.equal(bookmarked, true);
+    await page.goto(new URL("/saved", frontend).href);
+    await page.getByRole("link", { name: post.title }).waitFor();
+    await page.getByRole("button", { name: "Remove bookmark", exact: true }).click();
+    await page.getByText("Nothing here yet.").waitFor();
+    assert.equal(bookmarked, false);
+    post.destination = saved;
+    await page.goto(new URL("/posts/" + postId, frontend).href);
+    await page.getByLabel("Visit score (optional)").selectOption("4");
+    await page.getByRole("button", { name: "Mark visited", exact: true }).click();
+    await page.getByRole("button", { name: "Update visit", exact: true }).waitFor();
+    assert.equal(rating, 4);
+    await page.reload();
+    await page.getByRole("button", { name: "Update visit", exact: true }).waitFor();
+    assert.equal(await page.getByLabel("Visit score (optional)").inputValue(), "4");
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "mobile page must not overflow");
+    await page.evaluate(() => {
+        Object.defineProperty(navigator, "share", { configurable: true, value: undefined });
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async text => { window.sharedLink = text; } } });
+    });
+    await page.getByRole("button", { name: "Share post", exact: true }).click();
+    await page.getByRole("status").filter({ hasText: "Post link copied." }).waitFor();
+    assert.equal(await page.evaluate(() => window.sharedLink), frontend.origin + "/posts/" + postId);
+    await page.evaluate(() => {
+        Object.defineProperty(navigator, "share", { configurable: true, value: async () => { throw new DOMException("Cancelled", "AbortError"); } });
+        window.sharedLink = "";
+    });
+    await page.getByRole("button", { name: "Share post", exact: true }).click();
+    assert.equal(await page.evaluate(() => window.sharedLink), "", "cancelled native share must not copy");
+    await page.evaluate(() => {
+        Object.defineProperty(navigator, "share", { configurable: true, value: undefined });
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => { throw new Error("Clipboard denied"); } } });
+    });
+    await page.getByRole("button", { name: "Share post", exact: true }).click();
+    assert.equal(await page.getByLabel("Post link", { exact: true }).inputValue(), frontend.origin + "/posts/" + postId);
+    signedIn = false;
+    await page.goto(new URL("/login", frontend).href);
+    await page.getByLabel("Email address", { exact: true }).fill("fixture@example.test");
+    await page.getByLabel("Password", { exact: true }).fill("incorrect-password");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByRole("alert").filter({ hasText: "Invalid email or password." }).waitFor();
+    assert.match(page.url(), /login/);
     assert.deepEqual(unexpected, []);
-    console.log("PASS: stale place search superseded, selected external ID retained (no local ID), failed multipart retry reused the single saved post, and editing removes a hashtag without promoting it into a category.");
+    console.log("PASS: draft recovery, navigation cancellation, download links, bookmarks, visit ratings, failed login, stale place search superseded, selected external ID retained (no local ID), failed multipart retry reused the single saved post, and editing removes a hashtag without promoting it into a category.");
 } finally {
     releaseOld();
     await browser.close();
