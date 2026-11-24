@@ -1,6 +1,5 @@
-import { Suspense } from "react";
-import { InboxHome } from "@/features/messages/messaging";
+import { MessagingPreview } from "@/features/messages/messaging-preview";
 
 export default function MessagesPage() {
-    return <Suspense fallback={<p className="mail-placeholder" role="status">Loading inbox…</p>}><InboxHome /></Suspense>;
+    return <MessagingPreview />;
 }

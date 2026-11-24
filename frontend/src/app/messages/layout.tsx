@@ -1,11 +1,7 @@
-import Link from "next/link";
+import type { ReactNode } from "react";
 
-export const metadata = { title: "Messages" };
+export const metadata = { title: "Messages", robots: { index: false } };
 
-export default function MessagesLayout() {
-    return <div className="shell page-section">
-        <h1 className="editorial-title">Messages</h1>
-        <p className="lede">Direct messages aren’t available on the connected backend yet.</p>
-        <Link className="text-link" href="/">Back to the journal</Link>
-    </div>;
+export default function MessagesLayout({ children }: { children: ReactNode }) {
+    return children;
 }

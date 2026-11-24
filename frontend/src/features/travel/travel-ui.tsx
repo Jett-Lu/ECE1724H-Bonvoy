@@ -127,7 +127,7 @@ function PostCard({ post }: { post: Post }) {
         <div className="post-card-content">
             <div className="post-meta">
                 <PersonAvatar person={post.author} />
-                <span>{post.author.firstName} {post.author.lastName}</span>
+                <Link href={"/authors/" + post.author.id}>{[post.author.firstName, post.author.lastName].filter(Boolean).join(" ") || "Traveler"}</Link>
                 <LocalDate value={post.createdAt} />
             </div>
             <h3><Link href={href}>{post.title}</Link></h3>
