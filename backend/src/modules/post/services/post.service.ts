@@ -1,13 +1,21 @@
 import { AppError } from "../../../common/errors/app-error.js";
 import { Prisma } from "../../../generated/prisma/client.js";
 import { prisma } from "../../../lib/prisma.js";
+import { galleryImages, imageMetadata } from "./post-gallery.service.js";
 import { cleanupImageObject } from "../../../lib/spaces.js";
+import { destinationReferenceSelect } from "../../destination/services/destination-select.js";
 
 import {
     prepareDestination,
     resolveDestination,
 } from "../../destination/services/resolve-destination.service.js";
+import { postTopicMetadata } from "../post-topic-write.js";
+import { POST_TOPIC_VERSION } from "../post-topics.js";
 import { extractPostTags } from "../post-tags.js";
+import {
+    matchesTravelGeography, matchesTravelSupplement, planTravelSupplement, supplementTravelPage, travelSearchCandidateLimit,
+    travelSupplementEvidence, travelTagVariants,
+} from "../../search/travel-search.js";
 
 import type {
     PostCreateInput,
@@ -23,6 +31,7 @@ export const postSelect = {
     imageKey: true,
     imageMimeType: true,
     imageSize: true,
+    additionalImages: true,
     authorId: true,
     destinationId: true,
     _count: { select: { likes: true } },
@@ -40,20 +49,14 @@ export const postSelect = {
         },
     },
     destination: {
-        select: {
-            id: true,
-            slug: true,
-            name: true,
-            country: true,
-            subtitle: true,
-            attribution: true,
-        },
+        select: destinationReferenceSelect,
     },
 } satisfies Prisma.PostSelect;
 
 type SelectedPost = Prisma.PostGetPayload<{
     select: typeof postSelect;
 }>;
+type TopicSearchPost = SelectedPost & { topicKeys?: string[]; topicVersion?: number };
 
 function toPostResponse(post: SelectedPost) {
     return {
@@ -66,6 +69,7 @@ function toPostResponse(post: SelectedPost) {
             mimeType: post.imageMimeType,
             size: post.imageSize,
         } : null,
+        photos: galleryImages(post.additionalImages).map(imageMetadata),
         authorId: post.authorId,
         destinationId: post.destinationId,
         createdAt: post.createdAt,
@@ -80,7 +84,7 @@ function toPostResponse(post: SelectedPost) {
 }
 
 export function toPostListItem(post: SelectedPost) {
-    const { content, ...item } = toPostResponse(post);
+    const { content, photos: _photos, ...item } = toPostResponse(post);
     return { ...item, excerpt: content.slice(0, 200) };
 }
 
@@ -94,6 +98,7 @@ export async function createPost(
 
     const place = input.placeId ? await prepareDestination(input.placeId) : undefined;
     const tags = [...new Set([...extractPostTags(input.content), ...input.tags])];
+    const topicMetadata = postTopicMetadata(input.title, input.content);
 
     try {
         const post = await prisma.$transaction(async (tx) => {
@@ -106,6 +111,7 @@ export async function createPost(
                     title: input.title,
                     content: input.content,
                     tags,
+                    ...topicMetadata,
                 },
                 select: postSelect,
             });
@@ -118,7 +124,7 @@ export async function createPost(
 }
 
 export async function getPosts(input: PostListInput) {
-    const where: Prisma.PostWhereInput = {};
+    const where: Prisma.PostWhereInput = { suspendedAt: null };
 
     if (input.q) {
         where.OR = [
@@ -151,42 +157,60 @@ export async function getPosts(input: PostListInput) {
         };
     }
 
-    const [posts, total] = await prisma.$transaction([
-        prisma.post.findMany({
-            where,
-            select: postSelect,
-            orderBy: [
-                {
-                    createdAt: "desc",
-                },
-                {
-                    id: "desc",
-                },
-            ],
-            skip: (input.page - 1) * input.pageSize,
-            take: input.pageSize,
-        }),
-        prisma.post.count({
-            where,
-        }),
-    ], {
-        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
-    });
+    const listing = {
+        select: postSelect,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    } satisfies Prisma.PostFindManyArgs;
 
-    const items = posts.map(toPostListItem);
+    const plan = input.q ? planTravelSupplement(input.q) : null;
+    const result = await prisma.$transaction(async tx => {
+        const [items, total] = await Promise.all([
+            tx.post.findMany({ ...listing, where, skip: (input.page - 1) * input.pageSize, take: input.pageSize }),
+            tx.post.count({ where }),
+        ]);
+        const native = { items, total, page: input.page, pageSize: input.pageSize };
+        if (!plan) return native;
 
-    return {
-        items,
-        page: input.page,
-        pageSize: input.pageSize,
-        total,
-    };
+        const { terms, tags } = travelSupplementEvidence(plan);
+        const indexed = "topic" in plan && process.env.BONVOY_POST_TOPIC_INDEX !== "false" ? plan : null;
+        const textEvidence: Prisma.PostWhereInput[] = terms.flatMap(term => {
+            const contains = { contains: term, mode: Prisma.QueryMode.insensitive };
+            return plan.append ? [{ title: contains }, { content: contains }] : [{ title: contains }];
+        });
+        const tagged = { tags: { hasSome: tags } };
+        const evidence: Prisma.PostWhereInput[] = indexed ? [
+            { topicVersion: POST_TOPIC_VERSION, topicKeys: { has: indexed.topic.key } },
+            tagged,
+            { topicVersion: { not: POST_TOPIC_VERSION }, OR: textEvidence },
+        ] : [tagged, ...textEvidence];
+        const supplemental: Prisma.PostWhereInput = { ...where,
+            ...(input.tag && plan.append ? { tags: { hasSome: travelTagVariants([input.tag]) } } : {}), OR: evidence,
+        };
+        const supplementalListing = indexed ? { ...listing, select: { ...postSelect, topicVersion: true, topicKeys: true } } : listing;
+        const manualTopicTags = new Set(tags);
+        return supplementTravelPage<TopicSearchPost>(native, {
+            append: plan.append,
+            candidates: cursor => tx.post.findMany({ ...supplementalListing, where: supplemental,
+                take: travelSearchCandidateLimit, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}) }),
+            nativeIds: ids => tx.post.findMany({ where: { ...where, id: { in: ids } }, select: { id: true } }),
+            matches: post => {
+                if (indexed && post.topicVersion === POST_TOPIC_VERSION) {
+                    if (post.topicKeys?.includes(indexed.topic.key)) return matchesTravelGeography(indexed, post.destination);
+                    // Keep explicit manual tag search separate from automatic topic evidence.
+                    if (!post.tags.some(tag => manualTopicTags.has(tag))) return false;
+                }
+                return matchesTravelSupplement(plan, post.destination, post.tags, post.title, post.content, "story");
+            },
+        });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    return { ...result, items: result.items.map(toPostListItem) };
 }
 
 export async function getPost(postId: string) {
     const post = await prisma.post.findUnique({
         where: {
             id: postId,
+            suspendedAt: null,
         },
         select: postSelect,
     });
@@ -210,7 +234,7 @@ export async function updatePost(
     }
 
     const place = input.placeId ? await prepareDestination(input.placeId) : undefined;
-    const where: Prisma.PostWhereUniqueInput = { id: postId, authorId };
+    const where: Prisma.PostWhereUniqueInput = { id: postId, authorId, title: current.title, content: current.content };
     let tags: string[] | undefined;
 
     if (input.content !== undefined || input.tags !== undefined) {
@@ -219,9 +243,9 @@ export async function updatePost(
         const legacyTags = input.tags ?? current.tags.filter((tag) => !previousHashtags.has(tag));
         tags = [...new Set([...extractPostTags(input.content ?? current.content), ...legacyTags])];
 
-        where.content = current.content;
         where.tags = { equals: current.tags };
     }
+    const topicMetadata = postTopicMetadata(input.title ?? current.title, input.content ?? current.content);
 
     try {
         const post = await prisma.$transaction(async (tx) => {
@@ -240,6 +264,7 @@ export async function updatePost(
                     title: input.title,
                     content: input.content,
                     tags,
+                    ...topicMetadata,
                 },
                 select: postSelect,
             });
@@ -247,7 +272,7 @@ export async function updatePost(
 
         return toPostResponse(post);
     } catch (error) {
-        if (tags !== undefined && error instanceof Prisma.PrismaClientKnownRequestError &&
+        if (error instanceof Prisma.PrismaClientKnownRequestError &&
             error.code === "P2025") {
             await requireExistingPost(postId);
 
@@ -279,6 +304,7 @@ export async function deletePost(
             },
             select: {
                 imageKey: true,
+                additionalImages: true,
             },
         });
     } catch (error) {
@@ -288,6 +314,9 @@ export async function deletePost(
     if (deletedPost.imageKey) {
         await cleanupImageObject(deletedPost.imageKey, requestId);
     }
+
+    const additionalImages = deletedPost.additionalImages as { key: string }[];
+    await Promise.all(additionalImages.map(image => cleanupImageObject(image.key, requestId)));
 
     return {
         result: "POST_DELETED",
@@ -323,6 +352,7 @@ async function requirePostAuthor(
         },
         select: {
             authorId: true,
+            title: true,
             content: true,
             tags: true,
         },
@@ -345,7 +375,7 @@ async function requirePostAuthor(
 
 export async function requireExistingPost(postId: string): Promise<void> {
     const post = await prisma.post.findUnique({
-        where: { id: postId },
+        where: { id: postId, suspendedAt: null },
         select: { id: true },
     });
 

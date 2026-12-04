@@ -5,20 +5,10 @@ import { AppError } from "../common/errors/app-error.js";
 
 import { mailConfig } from "../config/mail.js";
 
-const transporter = nodemailer.createTransport({
-    host: mailConfig.host,
-    port: mailConfig.port,
-    secure: mailConfig.secure,
-    
-    auth: {
-        user: mailConfig.user,
-        pass: mailConfig.password,
-    },
-    
-    connectionTimeout: 10_000,
-    greetingTimeout: 10_000,
-    socketTimeout: 20_000,
-    
+const composer = nodemailer.createTransport({
+    streamTransport: true,
+    buffer: true,
+    newline: "windows",
     disableFileAccess: true,
     disableUrlAccess: true,
 });
@@ -37,17 +27,37 @@ const emailMessageSchema = z.strictObject({
 
 export type EmailMessage = z.infer<typeof emailMessageSchema>;
 
-export async function verifyMailConnection(): Promise<void> {
-    await transporter.verify();
+class GmailHttpError extends Error {
+    constructor(readonly status: number) {
+        super("Gmail provider request failed.");
+    }
+}
+
+async function getGmailAccessToken(): Promise<string> {
+    const response = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST",
+        body: new URLSearchParams({
+            client_id: mailConfig.clientId,
+            client_secret: mailConfig.clientSecret,
+            refresh_token: mailConfig.refreshToken,
+            grant_type: "refresh_token",
+        }),
+        signal: AbortSignal.timeout(10_000),
+    });
+
+    if (!response.ok) throw new GmailHttpError(response.status);
+    const token = z.object({ access_token: z.string().min(1) }).parse(await response.json());
+    return token.access_token;
 }
 
 export async function sendEmail(
     input: EmailMessage,
 ): Promise<{ messageId: string }> {
     const message = emailMessageSchema.parse(input);
-    
+    let stage = "compose";
+
     try {
-        const result = await transporter.sendMail({
+        const email = await composer.sendMail({
             from: {
                 name: mailConfig.fromName,
                 address: mailConfig.user,
@@ -58,14 +68,28 @@ export async function sendEmail(
             text: message.text,
         });
         
-        if (result.accepted.length === 0) {
-            throw new Error("SMTP server did not accept the recipient.");
-        }
-        
-        return {
-            messageId: result.messageId,
-        };
-    } catch {
+        stage = "oauth";
+        const accessToken = await getGmailAccessToken();
+        stage = "send";
+        const sender = encodeURIComponent(mailConfig.user);
+        const response = await fetch(`https://gmail.googleapis.com/gmail/v1/users/${sender}/messages/send`, {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${accessToken}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ raw: email.message.toString("base64url") }),
+            signal: AbortSignal.timeout(20_000),
+        });
+
+        if (!response.ok) throw new GmailHttpError(response.status);
+        const result = z.object({ id: z.string().min(1) }).parse(await response.json());
+        return { messageId: result.id };
+    } catch (error) {
+        console.error("Gmail delivery failed", {
+            stage,
+            status: error instanceof GmailHttpError ? error.status : undefined,
+        });
         throw new AppError({
             statusCode: 503,
             code: "MAIL_DELIVERY_FAILED",

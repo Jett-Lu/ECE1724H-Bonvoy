@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { AppError } from "../../../common/errors/app-error.js";
+import { jwtConfig } from "../../../config/jwt.js";
 import { authConfig } from "../../../config/auth.js";
 import { prisma } from "../../../lib/prisma.js";
 
@@ -17,7 +18,7 @@ import {
     hashOpaqueToken,
 } from "../security/opaque-token.js";
 
-export async function login(input: LoginInput) {
+export async function login(input: LoginInput, purpose: "user" | "admin" = "user") {
     const normalizedEmail = input.email.trim().toLowerCase();
 
     const user = await prisma.authUser.findUnique({
@@ -29,6 +30,7 @@ export async function login(input: LoginInput) {
             email: true,
             passwordHash: true,
             status: true,
+            roleName: true,
             emailVerified: true,
             lockedUntil: true,
         },
@@ -89,14 +91,23 @@ export async function login(input: LoginInput) {
         });
     }
 
+    const adminLogin = purpose === "admin";
+    if (adminLogin && user.roleName !== "administrator") {
+        throw new AppError({
+            statusCode: 403, code: "ADMIN_ACCESS_DENIED", message: "Administrator access is required.",
+        });
+    }
+
     const sessionId = randomUUID();
 
     const refreshToken = generateOpaqueToken();
     const refreshTokenHash = hashOpaqueToken(refreshToken);
 
-    const sessionTtlSeconds = input.rememberMe
+    let sessionTtlSeconds = input.rememberMe
         ? authConfig.rememberedSessionTtlSeconds
         : authConfig.sessionTtlSeconds;
+
+    if (adminLogin) sessionTtlSeconds = authConfig.adminSessionTtlSeconds;
 
     const issuedAt = new Date();
     const expiresAt = new Date(
@@ -106,7 +117,7 @@ export async function login(input: LoginInput) {
     const issuedAccessToken = await issueAccessToken({
         userId: user.id,
         sessionId,
-    });
+    }, adminLogin ? jwtConfig.adminAudience : jwtConfig.audience);
 
     const safeUser = await prisma.$transaction(async (tx) => {
         const updateResult = await tx.authUser.updateMany({
@@ -115,6 +126,7 @@ export async function login(input: LoginInput) {
                 passwordHash: user.passwordHash,
                 status: "ACTIVE",
                 emailVerified: true,
+                ...(adminLogin ? { roleName: "administrator" } : {}),
                 OR: [
                     {
                         lockedUntil: null,

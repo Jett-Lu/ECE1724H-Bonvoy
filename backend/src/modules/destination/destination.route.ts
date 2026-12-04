@@ -9,6 +9,8 @@ import {
 import {
     getDestinations,
     getDestination,
+    getDestinationPhoto,
+    getDestinationPreview,
 } from "./services/destination.service.js";
 
 import { AppError } from "../../common/errors/app-error.js";
@@ -48,6 +50,29 @@ destinationRouter.get("/:id", async (req, res) => {
         body.requestId = res.locals.requestId;
     }
 
+    res.status(200).json(body);
+});
+
+destinationRouter.get("/:id/photo", async (req, res) => {
+    const { id } = parseDestinationParams(req.params);
+    const body = ResultBodyFactory.ok(await getDestinationPhoto(id));
+
+    body.path = `${req.baseUrl}${req.path}`;
+    body.method = req.method;
+
+    if (typeof res.locals.requestId === "string") {
+        body.requestId = res.locals.requestId;
+    }
+
+    res.status(200).json(body);
+});
+
+destinationRouter.get("/:id/preview", async (req, res) => {
+    const { id } = parseDestinationParams(req.params);
+    const body = ResultBodyFactory.ok(await getDestinationPreview(id));
+    body.path = `${req.baseUrl}${req.path}`;
+    body.method = req.method;
+    if (typeof res.locals.requestId === "string") body.requestId = res.locals.requestId;
     res.status(200).json(body);
 });
 

@@ -3,9 +3,9 @@
 import type { FormEvent } from "react";
 import Link from "next/link";
 import { useAuth } from "@/component/auth/auth-provider";
+import { authHref } from "@/features/auth/redirect";
 import { PlaceExplorer } from "./place-explorer";
 import { VisitControl } from "./social-actions";
-import { RestaurantDiscoveryLink } from "@/features/taste/restaurant-discovery";
 import { DestinationTaste } from "@/features/taste/taste-panel";
 import { useDestinationMatches } from "@/features/taste/taste-queries";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -13,6 +13,8 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { isApiError } from "@/lib/api/api-erros";
 import { travelApi } from "./travel-api";
+import { DestinationPhotoCredit, useDestinationCover } from "./destination-photo";
+import { PlaceCountry, PlaceName } from "./place-name";
 import { CardsLoading, DestinationCard, FailureNotice, MoreButton, Picture, PostFeed, useViewerId } from "./travel-ui";
 
 const featured = ["banff", "kyoto", "dolomites"];
@@ -34,49 +36,52 @@ export function FeaturedDestinations() {
     const cards = personalized ? ranked.slice(0, 3) : fallback.length ? fallback : list.slice(0, 3);
 
     if (!viewerId) return null;
-    return <>
+    return <section className="shell page-section" aria-labelledby="destination-title">
         <div className="section-heading">
-            <div><h2 className="section-title" id="destination-title">{personalized ? "Recommended for you" : "Places to linger"}</h2></div>
+            <div><h2 className="section-title" id="destination-title">{personalized ? "Recommended for you" : "Places to go"}</h2></div>
             <Link href={personalized ? "/recommendations" : "/explore"} className="text-link">{personalized ? "See all recommendations" : "All destinations"}</Link>
         </div>
         {result.isPending && <CardsLoading label="Loading destinations" />}
         {result.isError && <FailureNotice retry={() => void result.refetch()}>Destinations couldn’t be loaded.</FailureNotice>}
         {result.isSuccess && (cards.length ?
-            <div className="destination-grid featured-grid">{cards.map(place => <DestinationCard key={place.id} destination={place} taste={matches.get(place.id)} />)}</div> :
+            <div className="destination-grid featured-grid">{cards.map(place => <DestinationCard key={place.id} destination={place} taste={matches.get(place.id)} discoverPhoto />)}</div> :
             <div className="empty-panel"><p>There are no destinations in the guide yet.</p></div>)}
-    </>;
+    </section>;
 }
 
 const tags = ["city", "coast", "culture", "food", "hiking", "mountains", "nature"];
 const tagLabel = (tag: string) => tag.charAt(0).toUpperCase() + tag.slice(1);
+type StoryFilters = { postTag?: string };
 
-function exploreHref(q: string, tag: string) {
+function exploreHref(q: string, tag: string, { postTag }: StoryFilters = {}) {
     const query = new URLSearchParams();
     if (q) query.set("q", q);
     if (tag) query.set("tag", tag);
+    if (postTag) query.set("postTag", postTag);
     return query.size ? "/explore?" + query : "/explore";
 }
 
-function DestinationFilters({ q, tag }: { q: string; tag: string }) {
+function ExploreSearch({ q, tag, storyFilters }: { q: string; tag: string; storyFilters: StoryFilters }) {
     const router = useRouter();
     const options = tag && !tags.includes(tag) ? [...tags, tag] : tags;
 
     function search(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
-        router.push(exploreHref(String(data.get("q") ?? "").trim(), tag));
+        router.push(exploreHref(String(data.get("q") ?? "").trim(), tag, storyFilters));
     }
 
     return <>
-        <form className="filters" role="search" onSubmit={search}>
-            <label className="field">Search destinations
-                <input type="search" name="q" maxLength={100} defaultValue={q} placeholder="Try Banff or Japan" />
+        <form className="filters" role="search" aria-label="Search Explore" onSubmit={search}>
+            <label className="field">Search destinations, places, and stories
+                <input type="search" name="q" maxLength={100} defaultValue={q} placeholder="Try Banff, Japan, or a travel story" />
             </label>
             <button className="button button-primary" type="submit"><Search size={17} aria-hidden="true" /> Search</button>
         </form>
-        <nav className="chips filter-chips" aria-label="Filter by interest">
+        <p className="explore-filter-label">Destination interests</p>
+        <nav className="chips filter-chips" aria-label="Filter destinations by interest">
             {[["", "All interests"], ...options.map(option => [option, tagLabel(option)])].map(([option, label]) => (
-                <Link key={option} className="chip" href={exploreHref(q, option)} aria-current={tag === option ? "true" : undefined} scroll={false}>{label}</Link>
+                <Link key={option} className="chip" href={exploreHref(q, option, storyFilters)} aria-current={tag === option ? "true" : undefined} scroll={false}>{label}</Link>
             ))}
         </nav>
     </>;
@@ -86,41 +91,50 @@ export function Explorer() {
     const params = useSearchParams();
     const viewerId = useViewerId();
     const { status } = useAuth();
-    const postTag = params.get("postTag")?.slice(0, 100);
-    const postQ = params.get("postQ")?.slice(0, 100);
-    const stories = params.has("postQ") || Boolean(postTag);
-    const q = (params.get("q") ?? "").slice(0, 100);
+    const postTag = params.get("postTag")?.slice(0, 100).trim();
+    // Keep existing story-search links working with the shared search field.
+    const q = (params.get("q") ?? params.get("postQ") ?? "").slice(0, 100).trim();
+    const storyFilters = { postTag };
+    const showStories = Boolean(q || postTag) || params.has("postQ");
     const tag = (params.get("tag") ?? "").trim().toLowerCase().slice(0, 40);
     const result = useInfiniteQuery({
         queryKey: ["account", viewerId, "destinations", q, tag],
-        enabled: Boolean(viewerId && !stories),
+        enabled: Boolean(viewerId),
         initialPageParam: null as string | null,
         queryFn: ({ pageParam, signal }) => travelApi.destinations({ q, tag, cursor: pageParam }, signal),
         getNextPageParam: page => page.nextCursor ?? undefined,
     });
     const list = result.data?.pages.flatMap(page => page.items) ?? [];
+    const useMapFallback = result.isSuccess && !result.isFetching && !result.hasNextPage && list.length === 0;
+    const suggestedQuery = result.data?.pages[0]?.suggestedQuery;
     const matches = useDestinationMatches(viewerId, list.map(place => place.id));
+    const clearFiltersHref = exploreHref("", "", storyFilters);
 
-    if (!viewerId) return status === "loading" ? <CardsLoading label="Checking your session" /> : <Link className="text-link" href="/login?redirect=/explore">Sign in to explore</Link>;
-    const storySearch = <form className="filters" role="search" aria-label="Find travel stories" action="/explore">
-        {postTag && <input type="hidden" name="postTag" value={postTag} />}
-        <label className="field">Search travel stories
-            <input type="search" name="postQ" maxLength={100} defaultValue={postQ} placeholder="Search story titles and text" />
-        </label>
-        <button className="button button-primary" type="submit"><Search size={17} aria-hidden="true" /> Search stories</button>
-    </form>;
-    if (stories) return <>{storySearch}<h2 className="section-title">{postTag ? "Stories tagged #" + postTag : "Travel stories"}</h2><PostFeed q={postQ ?? undefined} tag={postTag} /></>;
+    if (!viewerId) return status === "loading" ? <CardsLoading label="Checking your session" /> :
+        <Link className="text-link" href={authHref("/login", exploreHref(q, tag, storyFilters))}>Sign in to explore</Link>;
+
     return <>
-        <DestinationFilters key={q + ":" + tag} q={q} tag={tag} />
-        <RestaurantDiscoveryLink />
-        <PlaceExplorer />
-        {storySearch}
-        {result.isPending && <CardsLoading label="Searching destinations" />}
-        {result.isError && !result.data && <FailureNotice retry={() => void result.refetch()}>Destinations couldn’t be loaded.</FailureNotice>}
-        {result.isSuccess && list.length === 0 && <div className="empty-panel"><p>No destinations match your search.</p><Link href="/explore" className="text-link">Clear filters</Link></div>}
-        <div className="destination-grid">{list.map(place => <DestinationCard key={place.id} destination={place} taste={matches.get(place.id)} />)}</div>
-        {result.isFetchNextPageError && <FailureNotice>Could not load more destinations.</FailureNotice>}
-        {result.hasNextPage && <MoreButton busy={result.isFetchingNextPage} action={() => void result.fetchNextPage()} />}
+        <ExploreSearch key={q + ":" + tag + ":" + postTag} q={q} tag={tag} storyFilters={storyFilters} />
+        <section aria-labelledby="explore-destinations-title">
+            <div className="section-heading">
+                <h2 className="section-title" id="explore-destinations-title">Destinations</h2>
+            </div>
+            {result.isPending && <CardsLoading label="Searching destinations" />}
+            {result.isError && !result.data && <FailureNotice retry={() => void result.refetch()}>Destinations couldn’t be loaded.</FailureNotice>}
+            {result.isSuccess && list.length === 0 && <div className="empty-panel"><p>No destinations match your search.</p><Link href={clearFiltersHref} className="text-link">Clear filters</Link></div>}
+            <div className="destination-grid">{list.map(place => <DestinationCard key={place.id} destination={place} taste={matches.get(place.id)} discoverPhoto />)}</div>
+            {result.isFetchNextPageError && <FailureNotice>Could not load more destinations.</FailureNotice>}
+            {result.hasNextPage && <MoreButton busy={result.isFetchingNextPage} action={() => void result.fetchNextPage()} />}
+        </section>
+        {useMapFallback && <PlaceExplorer key={q} query={q} interestFiltered={Boolean(tag)} suggestion={suggestedQuery
+            ? { query: suggestedQuery, href: exploreHref(suggestedQuery, tag, storyFilters) } : undefined} />}
+        {showStories && <section className="detail-section" aria-labelledby="explore-stories-title">
+            <div className="section-heading">
+                <h2 className="section-title" id="explore-stories-title">{postTag ? "Stories tagged #" + postTag : "Travel stories"}</h2>
+                {postTag && <Link href={exploreHref(q, tag)} className="text-link">Clear story tag</Link>}
+            </div>
+            <PostFeed q={q} tag={postTag} />
+        </section>}
     </>;
 }
 
@@ -132,6 +146,7 @@ export function DestinationDetail({ slug: id }: { slug: string }) {
         enabled: Boolean(viewerId),
         queryFn: ({ signal }) => travelApi.destination(id, signal),
     });
+    const photo = useDestinationCover(result.data?.id, result.data?.coverImagePath ?? null);
 
     if (!viewerId && status !== "loading") return <Link className="text-link" href={"/login?redirect=" + encodeURIComponent("/destinations/" + id)}>Sign in to see this destination</Link>;
     if (result.isPending) return <CardsLoading count={1} label="Loading destination" />;
@@ -143,10 +158,11 @@ export function DestinationDetail({ slug: id }: { slug: string }) {
     return <>
         <header className="page-heading">
             <Link href="/explore" className="text-link">Explore destinations</Link>
-            <p className="eyebrow">{destination.country}</p>
-            <h1 className="editorial-title">{destination.name}</h1>
+            <PlaceCountry place={destination} />
+            <h1 className="editorial-title"><PlaceName place={destination} includeCountry={false} /></h1>
         </header>
-        <Picture src={destination.coverImagePath} alt={destination.name} sizes="(max-width: 660px) 100vw, 920px" />
+        <Picture src={photo.src} alt={destination.name} sizes="(max-width: 660px) 100vw, 920px" commons={photo.commons} onError={photo.onError} />
+        <DestinationPhotoCredit photo={photo.online} />
         {destination.subtitle && <p className="lede">{destination.subtitle}</p>}
         {destination.attribution && <small>{destination.attribution}</small>}
         <p className="lede detail-caption">{destination.summary}</p>
@@ -158,7 +174,7 @@ export function DestinationDetail({ slug: id }: { slug: string }) {
         </div>
         <section className="detail-section" aria-labelledby="related-title">
             <div className="section-heading">
-                <h2 className="section-title" id="related-title">Stories from {destination.name}</h2>
+                <h2 className="section-title" id="related-title">Stories from <PlaceName place={destination} /></h2>
                 <Link href={"/posts/new?destination=" + encodeURIComponent(destination.id)} className="text-link">Write a post</Link>
             </div>
             <PostFeed destinationId={destination.id} />

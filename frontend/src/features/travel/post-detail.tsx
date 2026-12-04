@@ -6,6 +6,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PostSharing } from "./post-sharing";
+import { PlaceCountry, PlaceName } from "./place-name";
 import { PenLine, Trash2 } from "lucide-react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/component/auth/auth-provider";
@@ -13,6 +14,17 @@ import { VisitControl, BookmarkButton } from "./social-actions";
 import { isApiError } from "@/lib/api/api-erros";
 import { describeFailure, postKey, refreshPosts, travelApi, type Post } from "./travel-api";
 import { CardsLoading, FailureNotice, LikeButton, LocalDate, MoreButton, PersonAvatar, Picture, usePostImage, useViewerId } from "./travel-ui";
+
+function AdditionalPhoto({ postId, imageId, index }: { postId: string; imageId: string; index: number }) {
+    const viewerId = useViewerId();
+    const image = useQuery({
+        queryKey: ["account", viewerId, "post-image", postId, imageId],
+        queryFn: ({ signal }) => travelApi.additionalImageUrl(postId, imageId, signal),
+        enabled: Boolean(viewerId), staleTime: 4 * 60_000, refetchInterval: 4 * 60_000,
+    });
+    if (image.isError) return <FailureNotice retry={() => void image.refetch()}>Could not load photo {index}.</FailureNotice>;
+    return image.data?.url ? <Image className="story-photo" src={image.data.url} alt={"Story photo " + index} width={1600} height={900} unoptimized /> : <p role="status">Loading photo {index}.</p>;
+}
 
 function PostOwnerActions({ post }: { post: Post }) {
     const dialog = useRef<HTMLDialogElement>(null);
@@ -122,8 +134,8 @@ export function PostDetail({ id }: { id: string }) {
 
     return <article>
         <header className="page-heading">
-            {post.destination && <><Link className="text-link" href={"/destinations/" + post.destination.id}>Explore {post.destination.name}</Link>
-            <p className="eyebrow">{post.destination.country}</p></>}
+            {post.destination && <><PlaceCountry place={post.destination} />
+                <Link className="text-link" href={"/destinations/" + post.destination.id}>Explore <PlaceName place={post.destination} includeCountry={false} /></Link></>}
             <h1 className="editorial-title">{post.title}</h1>
             <div className="post-meta"><PersonAvatar person={post.author} /><Link href={"/authors/" + post.author.id}>{[post.author.firstName, post.author.lastName].filter(Boolean).join(" ") || "Traveler"}</Link><LocalDate value={post.createdAt} /></div>
         </header>
@@ -131,6 +143,7 @@ export function PostDetail({ id }: { id: string }) {
             ? <Image className="story-photo" src={image.data.url} alt="Photo shared with the story" width={1600} height={900} unoptimized />
             : post.destination?.coverImagePath && <Picture src={post.destination.coverImagePath} alt={post.destination.name} sizes="(max-width: 660px) 100vw, 920px" />}
         {image.isError && <FailureNotice retry={() => void image.refetch()}>Could not load this photo.</FailureNotice>}
+        {post.photos?.map((photo, index) => <AdditionalPhoto key={photo.id} postId={id} imageId={photo.id} index={index + 2} />)}
         <p className="detail-caption">{post.caption}</p>
         {post.tags.length > 0 && <div className="chips" style={{ marginTop: ".9rem" }}>{post.tags.map(tag => <Link className="chip" key={tag} href={"/explore?postTag=" + encodeURIComponent(tag)}>{tag}</Link>)}</div>}
         <div className="post-actions">
@@ -138,7 +151,7 @@ export function PostDetail({ id }: { id: string }) {
             <BookmarkButton postId={post.id} />
             {owner && <PostOwnerActions post={post} />}
         </div>
-        {post.destination && <section className="detail-section"><h2 className="section-title">Rate your visit to {post.destination.name}</h2><VisitControl destinationId={post.destination.id} /></section>}
+        {post.destination && <section className="detail-section"><h2 className="section-title">Rate your visit to <PlaceName place={post.destination} /></h2><VisitControl destinationId={post.destination.id} /></section>}
         <PostSharing post={post} />
         <Comments key={viewerId ?? "guest"} id={id} viewerId={viewerId} />
     </article>;

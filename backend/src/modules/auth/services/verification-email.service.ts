@@ -22,7 +22,7 @@ export async function sendVerificationEmail(
     }
     
     const verificationUrl = new URL(
-        "/verify-email",
+        "/api/auth/verify-email",
         httpConfig.frontendOrigin,
     );
     
@@ -33,15 +33,6 @@ export async function sendVerificationEmail(
         throw new Error("Frontend origin must use HTTP or HTTPS.");
     }
     
-    if (
-        httpConfig.isProduction &&
-        verificationUrl.protocol !== "https:"
-    ) {
-        throw new Error(
-            "Email verification links must use HTTPS in production.",
-        );
-    }
-    
     verificationUrl.searchParams.set("token", input.token);
     
     return sendEmail({
@@ -50,7 +41,7 @@ export async function sendVerificationEmail(
         text: [
             "Welcome to Bonvoy!",
             "",
-            "Please open the following link to verify your email address:",
+            "Open this link to verify your email address. You can then sign in to Bonvoy:",
             "",
             verificationUrl.toString(),
             "",

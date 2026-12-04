@@ -28,13 +28,13 @@ function isUUID(value: unknown): value is string {
     return typeof value === "string" && UUID_PATTERN.test(value);
 }
 
-export async function issueAccessToken(input: AccessTokenInput): Promise<IssuedAccessToken> {
+export async function issueAccessToken(input: AccessTokenInput, audience = jwtConfig.audience, ttlSeconds = jwtConfig.accessTokenTtlSeconds): Promise<IssuedAccessToken> {
     if (!isUUID(input.userId) || !isUUID(input.sessionId)) {
         throw new Error("Invalid user ID or session ID.");
     }
 
     const issuedAt = Math.floor(Date.now() / 1000);
-    const expiresAt = issuedAt + jwtConfig.accessTokenTtlSeconds;
+    const expiresAt = issuedAt + ttlSeconds;
 
     const accessToken = await new SignJWT({
         type: "access",
@@ -42,7 +42,7 @@ export async function issueAccessToken(input: AccessTokenInput): Promise<IssuedA
     }).setProtectedHeader({alg: "HS256", typ: "JWT"})
         .setSubject(input.userId)
         .setIssuer(jwtConfig.issuer)
-        .setAudience(jwtConfig.audience)
+        .setAudience(audience)
         .setIssuedAt(issuedAt)
         .setExpirationTime(expiresAt)
         .setJti(randomUUID())
@@ -51,17 +51,17 @@ export async function issueAccessToken(input: AccessTokenInput): Promise<IssuedA
     return {
         accessToken,
         tokenType: "Bearer",
-        expiresIn: jwtConfig.accessTokenTtlSeconds,
+        expiresIn: ttlSeconds,
         expiresAt: new Date(expiresAt * 1000).toISOString(),
     }
 }
 
-export async function verifyAccessToken(token: string): Promise<VerifiedAccessToken> {
+export async function verifyAccessToken(token: string, audience = jwtConfig.audience): Promise<VerifiedAccessToken> {
     try {
         const { payload } = await jwtVerify(token, jwtConfig.key, {
             algorithms: ["HS256"],
             issuer: jwtConfig.issuer,
-            audience: jwtConfig.audience,
+            audience,
             typ: "JWT",
             requiredClaims: [
                 "sub",

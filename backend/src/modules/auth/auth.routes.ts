@@ -1,7 +1,12 @@
+import type { Socket } from "node:net";
+import { TLSSocket } from "node:tls";
+
 import {
     parseRegisterInput,
     parseVerifyEmailInput,
-    parseResendVerificationInput,
+    verifyEmailSchema,
+    parseAuthEmailInput,
+    parseResetPasswordInput,
 } from "./schemas/auth.schema.js";
 import { register } from "./services/registration.service.js";
 import {
@@ -12,8 +17,10 @@ import {
     registrationRateLimiter,
     verificationResendRateLimiter,
     emailVerificationRateLimiter,
+    passwordResetRateLimiter,
+    passwordResetRequestRateLimiter,
 } from "../../middleware/registration-rate-limit.js";
-import { Router } from "express";
+import { Router, type ErrorRequestHandler, type NextFunction, type Request, type Response } from "express";
 
 import { ResultBodyFactory } from "../../common/response/result-body-factory.js";
 
@@ -36,6 +43,13 @@ import { refreshRateLimiter } from "../../middleware/refresh-rate-limit.js";
 import { refreshSession } from "./services/refresh.service.js";
 import {AppError} from "../../common/errors/app-error.js";
 import { logoutSession } from "./services/logout.service.js";
+import {
+    deliverPasswordResetEmail,
+    passwordResetOrigin,
+    preparePasswordResetEmail,
+    requirePasswordResetOrigin,
+    resetPassword,
+} from "./services/password-reset.service.js";
 
 export const authRouter = Router();
 
@@ -46,6 +60,10 @@ authRouter.use((_req, res, next) => {
 
 authRouter.use(cookieParser());
 
+function usesTls(socket: Socket) {
+    return socket instanceof TLSSocket && socket.encrypted === true;
+}
+
 authRouter.post(
     "/login",
     loginRateLimiter,
@@ -55,6 +73,7 @@ authRouter.post(
         const input = parseLoginInput(req.body);
 
         const loginResult = await login(input);
+        res.locals.metricsUserId = loginResult.data.user.id;
 
         setRefreshCookie(res, loginResult.refreshToken, loginResult.refreshTokenExpiresAt, loginResult.rememberMe);
 
@@ -109,6 +128,7 @@ authRouter.post("/token/refresh", refreshRateLimiter, requireTrustedOrigin, asyn
         }
 
         const result = await refreshSession(refreshToken);
+        res.locals.metricsUserId = result.userId;
 
         setRefreshCookie(
             res,
@@ -192,6 +212,53 @@ authRouter.post(
     },
 );
 
+// HEAD, previews and prefetches must not consume a link or spend its attempt budget.
+authRouter.head("/verify-email", (_req, res) => {
+    res.set("Referrer-Policy", "no-referrer").status(204).end();
+});
+
+const verificationLinkFailure: ErrorRequestHandler = (error, _req, res, _next) => {
+    const location = error instanceof AppError && error.code === "AUTH_EMAIL_VERIFICATION_INVALID"
+        ? "/verify-email/invalid"
+        : `/verify-email#token=${res.locals.verificationToken}`;
+    res.location(location).status(303).end();
+};
+
+authRouter.get(
+    "/verify-email",
+    (req: Request, res: Response, next: NextFunction) => {
+        res.set("Referrer-Policy", "no-referrer");
+        const purpose = ["Sec-Purpose", "Purpose", "X-Purpose", "X-Moz"]
+            .map(header => req.get(header)).join(" ");
+        const mode = req.get("Sec-Fetch-Mode");
+        const destination = req.get("Sec-Fetch-Dest");
+        if (/\b(?:prefetch|prerender|preview)\b/i.test(purpose) || req.get("Next-Router-Prefetch")
+            || (mode && mode !== "navigate") || (destination && destination !== "document")) {
+            res.status(204).end();
+            return;
+        }
+
+        const input = verifyEmailSchema.safeParse({ token: req.query.token });
+        if (!input.success) {
+            res.location("/verify-email/invalid").status(303).end();
+            return;
+        }
+        if (mode !== "navigate" || req.get("Sec-Fetch-User") !== "?1") {
+            // Older mail clients omit Fetch Metadata. Their landing page completes the POST.
+            res.location(`/verify-email#token=${input.data.token}`).status(303).end();
+            return;
+        }
+        res.locals.verificationToken = input.data.token;
+        next();
+    },
+    emailVerificationRateLimiter,
+    async (_req: Request, res: Response) => {
+        await verifyEmail(res.locals.verificationToken);
+        res.location("/verify-email/verified").status(303).end();
+    },
+    verificationLinkFailure,
+);
+
 authRouter.post(
     "/verify-email",
     emailVerificationRateLimiter,
@@ -221,7 +288,7 @@ authRouter.post(
     requireTrustedOrigin,
     requireJsonBody,
     async (req, res) => {
-        const input = parseResendVerificationInput(req.body);
+        const input = parseAuthEmailInput(req.body);
         const result = await resendVerificationEmail(input.email);
 
         const body = ResultBodyFactory.ok(
@@ -235,5 +302,58 @@ authRouter.post(
         body.requestId = res.locals.requestId;
 
         res.status(202).json(body);
+    },
+);
+
+authRouter.get("/password-recovery-status", requireTrustedOrigin, (req, res) => {
+    const body = ResultBodyFactory.ok({ available: passwordResetOrigin(usesTls(req.socket)) !== null });
+    body.path = req.baseUrl + req.path;
+    body.method = req.method;
+    body.requestId = res.locals.requestId;
+    res.status(200).json(body);
+});
+
+authRouter.post(
+    "/forgot-password",
+    passwordResetRequestRateLimiter,
+    requireTrustedOrigin,
+    requireJsonBody,
+    async (req, res) => {
+        const origin = requirePasswordResetOrigin(usesTls(req.socket));
+        const { email } = parseAuthEmailInput(req.body);
+        const message = await preparePasswordResetEmail(email, origin);
+
+        const body = ResultBodyFactory.ok(
+            { result: "PASSWORD_RESET_REQUESTED" },
+            "If an account is eligible, we'll send a password reset link.",
+        );
+        body.path = req.baseUrl + req.path;
+        body.method = req.method;
+        body.requestId = res.locals.requestId;
+
+        res.status(202).json(body);
+        if (message) void deliverPasswordResetEmail(message);
+    },
+);
+
+authRouter.post(
+    "/reset-password",
+    passwordResetRateLimiter,
+    requireTrustedOrigin,
+    requireJsonBody,
+    async (req, res) => {
+        requirePasswordResetOrigin(usesTls(req.socket));
+        await resetPassword(parseResetPasswordInput(req.body));
+        clearRefreshCookie(res);
+
+        const body = ResultBodyFactory.ok(
+            { result: "PASSWORD_RESET" },
+            "Password updated. Sign in with your new password.",
+        );
+        body.path = req.baseUrl + req.path;
+        body.method = req.method;
+        body.requestId = res.locals.requestId;
+
+        res.status(200).json(body);
     },
 );

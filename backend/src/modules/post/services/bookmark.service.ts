@@ -1,6 +1,7 @@
 import { Prisma } from "../../../generated/prisma/client.js";
 import { prisma } from "../../../lib/prisma.js";
 import { mapPostWriteError, requireExistingPost } from "./post.service.js";
+import { destinationReferenceSelect } from "../../destination/services/destination-select.js";
 
 import type { PostPageInput } from "../schemas/post.schemas.js";
 
@@ -29,7 +30,7 @@ export async function removeBookmark(postId: string, userId: string) {
 export async function getBookmarks(userId: string, input: PostPageInput) {
     const [items, total] = await prisma.$transaction([
         prisma.bookmark.findMany({
-            where: { userId },
+            where: { userId, post: { suspendedAt: null } },
             select: {
                 createdAt: true,
                 post: {
@@ -39,14 +40,7 @@ export async function getBookmarks(userId: string, input: PostPageInput) {
                         tags: true,
                         createdAt: true,
                         destination: {
-                            select: {
-                                id: true,
-                                name: true,
-                                slug: true,
-                                country: true,
-                                subtitle: true,
-                                attribution: true,
-                            },
+                            select: destinationReferenceSelect,
                         },
                     },
                 },
@@ -55,7 +49,7 @@ export async function getBookmarks(userId: string, input: PostPageInput) {
             skip: (input.page - 1) * input.pageSize,
             take: input.pageSize,
         }),
-        prisma.bookmark.count({ where: { userId } }),
+        prisma.bookmark.count({ where: { userId, post: { suspendedAt: null } } }),
     ], {
         isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
     });

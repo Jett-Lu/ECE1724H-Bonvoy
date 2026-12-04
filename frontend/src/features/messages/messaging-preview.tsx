@@ -18,13 +18,15 @@ export function MessagingPreview() {
     const [history, setHistory] = useState(initialHistory);
     const [drafts, setDrafts] = useState<Record<string, string>>({});
     const bottom = useRef<HTMLDivElement>(null);
+    const nextMessageId = useRef(0);
     const person = travelers.find(traveler => traveler.id === selected);
     const draft = selected ? drafts[selected] ?? "" : "";
 
     function send(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (!selected || !draft.trim()) return;
-        const message = { id: crypto.randomUUID(), body: draft.trim(), mine: true, time: new Date().toISOString() };
+        const message = { id: "preview-" + nextMessageId.current, body: draft.trim(), mine: true, time: new Date().toISOString() };
+        nextMessageId.current += 1;
         setHistory(current => ({ ...current, [selected]: [...current[selected], message] }));
         setDrafts(current => ({ ...current, [selected]: "" }));
         requestAnimationFrame(() => bottom.current?.scrollIntoView({ block: "nearest" }));
@@ -37,7 +39,7 @@ export function MessagingPreview() {
         </header>
         <div className="preview-notice" role="note">
             <strong>Messaging preview · sample conversations</strong>
-            <p>Try the interface with fictional travelers. Messages stay in this page until you reload and are never delivered. Live messaging is awaiting the backend integration.</p>
+            <p>Try the interface with fictional travelers. Messages stay in this page until you reload and are never delivered. Live messaging is currently unavailable.</p>
         </div>
         <div className={"mailbox" + (person ? " has-thread" : "")}>
             <aside className="mail-inbox" aria-label="Sample conversations">

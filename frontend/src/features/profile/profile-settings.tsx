@@ -2,7 +2,8 @@
 
 import { useUnsavedChanges } from "@/lib/forms/use-unsaved-changes";
 import Link from "next/link";
-import { PersonAvatar } from "@/features/travel/travel-ui";
+import { ArrowLeft } from "lucide-react";
+import { VisitedPlaces } from "@/features/travel/social-actions";
 import { useId, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/component/auth/auth-provider";
@@ -10,6 +11,7 @@ import { FormError } from "@/component/auth/form-error";
 import { tasteKey } from "@/features/taste/taste-api";
 import { shouldRetryQuery } from "@/lib/query/query-retry";
 import { profileApi, profileKey, type Profile } from "./profile-api";
+import { ProfileNavigation } from "./profile-navigation";
 import "./profile-settings.css";
 
 export function ProfileSettings() {
@@ -39,11 +41,11 @@ export function ProfileSettings() {
 
     return (
         <section className="shell page-section profile-settings" aria-labelledby="profile-title">
+            <ProfileNavigation active="settings" />
             <header className="page-heading">
-                {profile.data && <PersonAvatar person={profile.data} />}
-                <h1 className="editorial-title" id="profile-title">Your profile</h1>
-                <div className="profile-links"><Link className="text-link" href="/saved">Saved stories</Link><Link className="text-link" href="/messages">Messages preview</Link><Link className="text-link" href="/circles">Travel circles</Link><Link className="text-link" href="/recommendations">For you</Link>
-                {userId && <Link className="text-link" href={"/authors/" + userId}>View public profile</Link>}</div>
+                <Link className="text-link profile-back" href="/profile"><ArrowLeft size={17} aria-hidden="true" />Back to profile</Link>
+                <h1 className="editorial-title" id="profile-title">Settings</h1>
+                <p className="lede">Edit your public profile and manage your account.</p>
             </header>
             <div className="profile-settings-grid">
                 {profile.data ? (
@@ -72,6 +74,7 @@ export function ProfileSettings() {
                     <FormError error={signOutError} fallback="Could not sign out. Check your connection and try again." />
                 </aside>
             </div>
+            <VisitedPlaces />
         </section>
     );
 }
@@ -117,6 +120,8 @@ function ProfileEditor({ profile }: { profile: Profile }) {
                 interests,
             });
             queryClient.setQueryData(profileKey(profile.id), updated);
+            void queryClient.invalidateQueries({ queryKey: ["account", profile.id, "author", profile.id] });
+            void queryClient.invalidateQueries({ queryKey: ["account", profile.id, "posts"] });
             void queryClient.invalidateQueries({ queryKey: tasteKey(profile.id) });
             setValues({
                 firstName: updated.firstName,
@@ -134,7 +139,7 @@ function ProfileEditor({ profile }: { profile: Profile }) {
     }
 
     return (
-        <section className="form-panel" aria-labelledby="editor-title">
+        <section className="form-panel" id="edit-profile" aria-labelledby="editor-title">
             <h2 className="section-title" id="editor-title">Edit profile</h2>
             <form method="post" onSubmit={save}>
                 <div className="form-grid">

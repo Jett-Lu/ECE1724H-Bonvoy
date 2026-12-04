@@ -2,12 +2,14 @@
 
 import {
     createContext,
+    Suspense,
     useEffect,
     useState,
     useContext,
     useCallback,
     type ReactNode,
 } from "react";
+import { usePathname } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { listenSessionInvalid } from "@/lib/session/session-events";
@@ -15,7 +17,7 @@ import type { LoginResponse, MeResponse } from "@/features/auth/api/auth-type";
 import { runSingleRefreshToken, waitForActiveRefresh } from "@/lib/request/request";
 import { clearAccessToken, getAccessToken, getSessionVersion, setAccessToken } from "@/lib/session/access-token";
 import { authApi } from "@/features/auth/api/auth-api";
-import { resumeConversationStreams, stopConversationStreams } from "@/features/messages/conversation-stream";
+import { pauseConversationPolling, resumeConversationPolling } from "@/features/messages/conversation-poll";
 
 type AuthStatus =
     | "loading"
@@ -34,6 +36,15 @@ type AuthContextValue = {
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);
+
+function RestoreCustomerSession({ restore }: { restore: () => Promise<void> }) {
+    const pathname = usePathname();
+    const admin = pathname === "/admin" || pathname.startsWith("/admin/");
+    useEffect(() => {
+        if (!admin) void restore();
+    }, [admin, restore]);
+    return null;
+}
 
 export function AuthProvider({ children }: { children: ReactNode}): ReactNode {
     const queryClient = useQueryClient();
@@ -56,7 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode}): ReactNode {
     }, [queryClient]);
 
     const resetAuthState = useCallback(() => {
-        stopConversationStreams();
+        pauseConversationPolling();
         clearAccountCache();
         setMe(null);
         setStatus("unauthenticated");
@@ -68,14 +79,14 @@ export function AuthProvider({ children }: { children: ReactNode}): ReactNode {
     }, [resetAuthState]);
 
     const createSession = async (loginResponse: LoginResponse) => {
-        stopConversationStreams();
+        pauseConversationPolling();
         setAccessToken(loginResponse.accessToken);
         clearAccountCache();
         const version = getSessionVersion();
         
         try {
             await getMe();
-            if (getSessionVersion() === version) resumeConversationStreams();
+            if (getSessionVersion() === version) resumeConversationPolling();
         } catch (error) {
             if (getSessionVersion() === version) clearSession();
             throw error;
@@ -91,14 +102,14 @@ export function AuthProvider({ children }: { children: ReactNode}): ReactNode {
 
             if (getSessionVersion() !== version) return;
             await getMe();
-            if (getSessionVersion() === version) resumeConversationStreams();
+            if (getSessionVersion() === version) resumeConversationPolling();
         } catch {
             if (getSessionVersion() === version) clearSession();
         }
     }, [clearSession, getMe]);
     
     async function logout() {
-        stopConversationStreams();
+        pauseConversationPolling();
         try {
             await waitForActiveRefresh();
         } catch {
@@ -108,20 +119,15 @@ export function AuthProvider({ children }: { children: ReactNode}): ReactNode {
         try {
             await authApi.logout();
         } catch (error) {
-            if (getSessionVersion() === version && getAccessToken()) resumeConversationStreams();
+            if (getSessionVersion() === version && getAccessToken()) resumeConversationPolling();
             throw error;
         }
         if (getSessionVersion() === version) clearSession();
     }
     
     useEffect(() => {
-        const unsubscribe = listenSessionInvalid(resetAuthState);
-        
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        void restoreSession();
-        
-        return unsubscribe;
-    }, [resetAuthState, restoreSession]);
+        return listenSessionInvalid(resetAuthState);
+    }, [resetAuthState]);
     
     const value: AuthContextValue = {
         me,
@@ -135,6 +141,7 @@ export function AuthProvider({ children }: { children: ReactNode}): ReactNode {
     
     return (
         <AuthContext.Provider value={value}>
+            <Suspense fallback={null}><RestoreCustomerSession restore={restoreSession} /></Suspense>
             {children}
         </AuthContext.Provider>
     )

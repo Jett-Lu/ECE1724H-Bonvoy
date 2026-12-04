@@ -1,35 +1,40 @@
 "use client";
 
 import { useUnsavedChanges } from "@/lib/forms/use-unsaved-changes";
-import { useState, useEffect, useRef, type FormEvent } from "react";
+import { useState, useEffect, useId, useRef, type FormEvent, type KeyboardEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ImagePlus } from "lucide-react";
 import { isApiError } from "@/lib/api/api-erros";
-import { describeFailure, postKey, refreshPosts, travelApi, type Post } from "./travel-api";
+import { describeFailure, postKey, refreshPosts, travelApi, type PlaceSuggestion, type Post } from "./travel-api";
 import { CardsLoading, FailureNotice, useViewerId } from "./travel-ui";
+import { PostPhotoInput } from "./post-photo-input";
+import { placeLocality } from "./place-locality";
+import { PlaceName } from "./place-name";
 
-const maxBytes = 5 * 1024 * 1024;
-const formats = ["image/jpeg", "image/png", "image/webp"];
 const tagOptions = ["nature", "city", "history", "culture", "food", "beach", "hiking"];
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 type PostInput = Parameters<typeof travelApi.savePost>[0];
-type Selection = { kind: "local" | "external"; id: string; label?: string; attribution?: string | null };
+type Selection = { kind: "local" | "external"; id: string; label?: string; locality?: string | null; attribution?: string | null };
+type ComposerProps = { viewerId: string; existing?: Post; preferred?: string };
 
-function Composer({ viewerId, existing, preferred }: { viewerId: string; existing?: Post; preferred?: string }) {
+function Composer({ viewerId, existing, preferred, onCompleted }: ComposerProps & { onCompleted: (post: Post) => void }) {
     const router = useRouter();
     const client = useQueryClient();
     const [selection, setSelection] = useState<Selection | null>(() => {
         if (existing?.destination) {
             const { id, name, attribution } = existing.destination;
-            return { kind: "local", id, label: name, attribution };
+            return { kind: "local", id, label: name, locality: placeLocality(existing.destination), attribution };
         }
         return preferred && uuid.test(preferred) ? { kind: "local", id: preferred } : null;
     });
     const [search, setSearch] = useState("");
     const [debounced, setDebounced] = useState("");
+    const [searchActive, setSearchActive] = useState(false);
+    const [activeSuggestion, setActiveSuggestion] = useState(-1);
+    const searchId = useId();
+    const suggestionsId = searchId + "-suggestions";
     const [title, setTitle] = useState(existing?.title ?? "");
     const [caption, setCaption] = useState(existing?.caption ?? "");
     // Free-form hashtags are extracted from content by the backend. Only the
@@ -40,13 +45,18 @@ function Composer({ viewerId, existing, preferred }: { viewerId: string; existin
         return existing?.tags.filter(tag => tagOptions.includes(tag) && !hashtags.has(tag)) ?? [];
     });
     const [tagsChanged, setTagsChanged] = useState(false);
-    const [photo, setPhoto] = useState<File | null>(null);
+    const [photos, setPhotos] = useState<File[]>([]);
+    const photo = photos[0] ?? null;
+    const [append, setAppend] = useState(false);
+    const uploadIds = useRef<string[]>([]);
+    const [batchMode, setBatchMode] = useState(false);
     const [preview, setPreview] = useState<string | null>(null);
     const [fieldError, setFieldError] = useState("");
     const [savedPost, setSavedPost] = useState<Post | null>(null);
+    const storedCount = Number(Boolean((savedPost ?? existing)?.image)) + ((savedPost ?? existing)?.photos?.length ?? 0);
     const [imageError, setImageError] = useState<unknown>(null);
-    const fileInput = useRef<HTMLInputElement>(null);
     const active = useRef(false);
+    const completed = useRef(false);
     const draftKey = "bonvoy:draft:" + viewerId + ":" + (existing?.id ?? "new");
     const [recovered, setRecovered] = useState<string | null>(null);
     const [draftReady, setDraftReady] = useState(false);
@@ -85,7 +95,13 @@ function Composer({ viewerId, existing, preferred }: { viewerId: string; existin
                 !draft.tags.every((tag: unknown) => typeof tag === "string" && tagOptions.includes(tag)) ||
                 (draft.selection !== null && (!draft.selection || !["local", "external"].includes(draft.selection.kind) ||
                     typeof draft.selection.id !== "string"))) throw new Error("Invalid draft");
-            const location: Selection | null = draft.selection ? { kind: draft.selection.kind, id: draft.selection.id, label: typeof draft.selection.label === "string" ? draft.selection.label : undefined, attribution: typeof draft.selection.attribution === "string" ? draft.selection.attribution : undefined } : null;
+            const location: Selection | null = draft.selection ? {
+                kind: draft.selection.kind,
+                id: draft.selection.id,
+                label: typeof draft.selection.label === "string" ? draft.selection.label : undefined,
+                locality: typeof draft.selection.locality === "string" && draft.selection.locality.length <= 142 ? draft.selection.locality : undefined,
+                attribution: typeof draft.selection.attribution === "string" ? draft.selection.attribution : undefined,
+            } : null;
             setTitle(draft.title);
             setCaption(draft.caption);
             setTags(draft.tags);
@@ -110,22 +126,24 @@ function Composer({ viewerId, existing, preferred }: { viewerId: string; existin
         return () => clearTimeout(timer);
     }, [chooser]);
 
-    const localPlaces = useQuery({
-        queryKey: ["account", viewerId, "destinations", "composer"],
-        queryFn: ({ signal }) => travelApi.destinations({ limit: 30 }, signal),
-    });
     const selectedLocal = useQuery({
         queryKey: ["account", viewerId, "destinations", "detail", localId],
         queryFn: ({ signal }) => travelApi.destination(localId, signal),
         enabled: Boolean(localId && !selection?.label),
     });
-    const settledSearch = chooser.length >= 2 && chooser === debounced;
+    const settledSearch = searchActive && chooser.length >= 2 && chooser === debounced && !savedPost;
     const places = useQuery({
         queryKey: ["account", viewerId, "place-search", settledSearch ? debounced : ""],
         queryFn: ({ signal }) => travelApi.places(debounced, signal),
-        enabled: settledSearch && !savedPost,
+        enabled: settledSearch,
         retry: false,
     });
+    const suggestions = settledSearch ? places.data?.items : undefined;
+    const suggestionsOpen = Boolean(suggestions?.length);
+    const activeSuggestionId = suggestions?.[activeSuggestion] ? suggestionsId + "-" + activeSuggestion : undefined;
+    useEffect(() => {
+        if (activeSuggestionId) document.getElementById(activeSuggestionId)?.scrollIntoView({ block: "nearest" });
+    }, [activeSuggestionId]);
     const originalPhoto = useQuery({
         queryKey: ["account", viewerId, "post-image", existing?.id],
         queryFn: ({ signal }) => travelApi.imageUrl(existing!.id, signal),
@@ -133,25 +151,81 @@ function Composer({ viewerId, existing, preferred }: { viewerId: string; existin
         staleTime: 60_000,
     });
 
+    function closePlaceSearch() {
+        setSearchActive(false);
+        setActiveSuggestion(-1);
+    }
+
+    function choosePlace(place: PlaceSuggestion) {
+        setSelection({ kind: "external", id: place.placeId, label: place.name, locality: placeLocality(place), attribution: place.attribution });
+        setSearch("");
+        closePlaceSearch();
+    }
+
+    function handleSearchKey(event: KeyboardEvent<HTMLInputElement>) {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Escape" && searchActive && chooser.length >= 2) {
+            event.preventDefault();
+            closePlaceSearch();
+        } else if (suggestions?.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+            event.preventDefault();
+            if (event.key === "ArrowDown") {
+                setActiveSuggestion(Math.min(activeSuggestion + 1, suggestions.length - 1));
+            } else {
+                setActiveSuggestion(activeSuggestion < 0 ? suggestions.length - 1 : Math.max(activeSuggestion - 1, 0));
+            }
+        } else if (event.key === "Enter") {
+            event.preventDefault();
+            const place = suggestions?.[activeSuggestion];
+            if (place) choosePlace(place);
+        }
+    }
+
+    function completeSession(post: Post) {
+        if (completed.current) return false;
+        completed.current = true;
+        onCompleted(post);
+        return true;
+    }
+
     function showPost(post: Post) {
         client.setQueryData(postKey(viewerId, "detail", post.id), post);
         // Updating the bytes can retain the same MIME type and size.
         void client.invalidateQueries({ queryKey: ["account", viewerId, "post-image", post.id] });
         void refreshPosts(client);
-        router.replace("/posts/" + post.id);
+        // A late photo upload must not interrupt a new draft after the user
+        // has already chosen to view the saved post.
+        if (completeSession(post)) router.replace("/posts/" + post.id);
     }
 
     const mutation = useMutation({
-        mutationFn: async ({ input, file, saved }: { input: PostInput; file: File | null; saved: Post | null }) => {
+        mutationFn: async ({ input, files, saved }: { input: PostInput; files: File[]; saved: Post | null }) => {
             const post = saved ?? await travelApi.savePost(input, existing?.id);
             setSavedPost(post);
             clearDraft();
-            if (!file) return { post };
+            if (!files.length) return { post };
+            let current = post;
+            let completed = 0;
             try {
-                const result = await travelApi.uploadImage(post.id, file);
-                return { post: { ...post, image: result.image } };
+                if (files.length === 1 && !append && !batchMode) {
+                    const result = await travelApi.uploadImage(post.id, files[0]);
+                    return { post: { ...post, image: result.image } };
+                }
+                setBatchMode(true);
+                // Keep each request below the existing proxy limit; retry only remaining photos.
+                uploadIds.current = files.map((_, index) => uploadIds.current[index] ?? crypto.randomUUID());
+                for (let index = 0; index < files.length; index++) {
+                    const result = await travelApi.uploadImages(post.id, [files[index]], uploadIds.current[index]);
+                    current = { ...current, image: result.image, photos: result.photos };
+                    completed++;
+                }
+                return { post: current };
             } catch (error) {
-                return { post, imageFailure: { error } };
+                if (files.length > 1 || append || batchMode) {
+                    setPhotos(files.slice(completed));
+                    uploadIds.current = uploadIds.current.slice(completed);
+                }
+                return { post: current, imageFailure: { error } };
             }
         },
         onSuccess: ({ post, imageFailure }) => {
@@ -191,20 +265,20 @@ function Composer({ viewerId, existing, preferred }: { viewerId: string; existin
         setFieldError("");
         setImageError(null);
         active.current = true;
-        mutation.mutate({ input: { title: title.trim(), content: caption.trim(), ...(!existing || tagsChanged ? { tags } : {}), ...location }, file: photo, saved: savedPost });
+        mutation.mutate({ input: { title: title.trim(), content: caption.trim(), ...(!existing || tagsChanged ? { tags } : {}), ...location }, files: photos, saved: savedPost });
     }
 
     function clearLocalPhoto() {
-        if (fileInput.current) fileInput.current.value = "";
-        setPhoto(null);
+        setPhotos([]);
+        uploadIds.current = [];
         setPreview(null);
         setFieldError("");
     }
 
     const photoUrl = photo ? preview : originalPhoto.data?.url;
     const selectedLabel = selection?.label ?? selectedLocal.data?.name;
+    const selectedLocality = selection?.locality ?? (selectedLocal.data ? placeLocality(selectedLocal.data) : null);
     const attribution = selection?.attribution ?? selectedLocal.data?.attribution;
-    const customLocal = localId && !localPlaces.data?.items.some(place => place.id === localId);
     const failure = mutation.error;
     const validation = isApiError(failure) ? failure.fieldErrors.map(error => error.message).join(" ") : "";
 
@@ -221,7 +295,7 @@ function Composer({ viewerId, existing, preferred }: { viewerId: string; existin
             <p className="field-hint">Text drafts recover after refresh in this tab. Photos must be selected again.</p>
             {draftNotice && <p role="status">{draftNotice}</p>}
             <form onSubmit={submit}>
-                <fieldset className="grid min-w-0 gap-4" disabled={Boolean(savedPost) || mutation.isPending}>
+                <fieldset className="composer-fields" disabled={Boolean(savedPost) || mutation.isPending}>
                     <label className="field">Title
                         <input value={title} onChange={event => setTitle(event.target.value)} required maxLength={120} />
                     </label>
@@ -229,38 +303,42 @@ function Composer({ viewerId, existing, preferred }: { viewerId: string; existin
                         <textarea value={caption} onChange={event => setCaption(event.target.value)} required maxLength={10000} rows={6} placeholder="What made this place memorable?" />
                         <small>Use #hashtags in your story to add searchable tags.</small>
                     </label>
-                    <div className="form-grid">
-                        <label className="field">Find a destination
-                            <input type="search" maxLength={120} value={search} onChange={event => setSearch(event.target.value)} placeholder="Search for a new place" />
-                        </label>
-                        <label className="field">Saved destination
-                            <select value={localId} onChange={event => {
-                                const place = localPlaces.data?.items.find(item => item.id === event.target.value);
-                                setSelection(place ? { kind: "local", id: place.id, label: place.name, attribution: place.attribution } : null);
-                            }}>
-                                <option value="">No saved destination</option>
-                                {customLocal && <option value={localId}>{selectedLabel ?? "Selected destination"}</option>}
-                                {localPlaces.data?.items.map(place => <option key={place.id} value={place.id}>{place.name}{place.country ? ", " + place.country : ""}</option>)}
-                            </select>
-                        </label>
+                    <div className="field composer-place-search" onBlur={event => {
+                        if (!event.currentTarget.contains(event.relatedTarget)) closePlaceSearch();
+                    }}>
+                        <label htmlFor={searchId}>Find a destination</label>
+                        <input id={searchId} type="search" role="combobox" autoComplete="off" aria-autocomplete="list"
+                            aria-expanded={suggestionsOpen} aria-controls={suggestionsOpen ? suggestionsId : undefined}
+                            aria-activedescendant={activeSuggestionId} maxLength={120} value={search}
+                            onFocus={() => setSearchActive(true)} onKeyDown={handleSearchKey}
+                            onChange={event => {
+                                setSearch(event.target.value);
+                                setSearchActive(true);
+                                setActiveSuggestion(-1);
+                            }} placeholder="Search for a new place" />
+                        {settledSearch && <div className="composer-place-popup">
+                            {places.isPending && <p className="composer-place-message" role="status">Searching places…</p>}
+                            {places.isError && <FailureNotice retry={() => void places.refetch()}>Could not search for destinations.</FailureNotice>}
+                            {places.isSuccess && !suggestionsOpen && <p className="composer-place-message" role="status">No matching places.</p>}
+                            {suggestionsOpen && <ul id={suggestionsId} role="listbox" aria-label="Place suggestions">
+                                {suggestions?.map((place, index) => <li key={place.placeId} id={suggestionsId + "-" + index}
+                                    role="option" aria-selected={index === activeSuggestion}
+                                    onMouseDown={event => event.preventDefault()} onClick={() => choosePlace(place)}>
+                                    <PlaceName place={place} />
+                                    {place.attribution && <small>{place.attribution}</small>}
+                                </li>)}
+                            </ul>}
+                        </div>}
                     </div>
-                    {settledSearch && places.isPending && <p role="status">Searching places…</p>}
-                    {settledSearch && places.isError && <FailureNotice retry={() => void places.refetch()}>Could not search for new places. A saved destination is still optional.</FailureNotice>}
-                    {settledSearch && places.isSuccess && !places.data.items.length && <p>No matching places.</p>}
-                    {settledSearch && Boolean(places.data?.items.length) && <ul aria-label="Place suggestions">
-                        {places.data?.items.map(place => <li key={place.placeId}>
-                            <button type="button" className="button button-secondary" aria-pressed={selection?.kind === "external" && selection.id === place.placeId}
-                                onClick={() => setSelection({ kind: "external", id: place.placeId, label: place.name, attribution: place.attribution })}>
-                                {place.name}{place.subtitle ? " · " + place.subtitle : ""}
-                            </button>
-                            {place.attribution && <small> {place.attribution}</small>}
-                        </li>)}
-                    </ul>}
                     {selection && <div className="inline-actions">
-                        <span>{selectedLabel ?? (selectedLocal.isError ? "Saved destination unavailable" : "Loading selected destination…")}{attribution && <small> · {attribution}</small>}</span>
+                        <span className="composer-selected-place">
+                            {selectedLabel ? <PlaceName name={selectedLabel} locality={selectedLocality} /> :
+                                selectedLocal.isError ? "Selected destination unavailable" : "Loading selected destination…"}
+                            {attribution && <small> · {attribution}</small>}
+                        </span>
                         <button type="button" className="button button-secondary" onClick={() => setSelection(null)}>Clear destination</button>
                     </div>}
-                    <fieldset className="field">
+                    <fieldset className="field composer-categories">
                         <legend>Categories</legend>
                         <div className="chips">
                             {tagOptions.map(tag => <label key={tag} className="chip">
@@ -275,43 +353,55 @@ function Composer({ viewerId, existing, preferred }: { viewerId: string; existin
                         <small>Optional. Choose up to five.</small>
                     </fieldset>
                 </fieldset>
-                <label className="field">
-                    <span className="inline-actions"><ImagePlus size={17} aria-hidden="true" /> {existing?.image ? "Replace photo" : "Photo"}</span>
-                    <input ref={fileInput} type="file" disabled={mutation.isPending} accept={formats.join(",")} onChange={event => {
-                        const file = event.target.files?.[0];
-                        if (!file) return;
-                        if (!formats.includes(file.type) || !file.size || file.size > maxBytes) {
-                            clearLocalPhoto();
-                            setFieldError("Choose a JPEG, PNG or WebP photo up to 5 MiB.");
-                            return;
-                        }
+                {existing?.image && <label className="field">Photo action
+                    <select value={append ? "append" : "replace"} disabled={mutation.isPending || Boolean(savedPost)} onChange={event => { clearLocalPhoto(); setAppend(event.target.value === "append"); }}>
+                        <option value="replace">Replace cover photo</option>
+                        <option value="append">Add photos</option>
+                    </select>
+                </label>}
+                <PostPhotoInput disabled={mutation.isPending} hasPhoto={Boolean(photo || existing?.image)}
+                    multiple={!existing?.image || append || batchMode}
+                    remaining={Math.max(0, 8 - ((append || batchMode) ? storedCount : 0))}
+                    onPhotos={files => {
                         setFieldError("");
                         setPreview(null);
-                        setPhoto(file);
+                        uploadIds.current = [];
+                        setPhotos(files);
                     }} />
-                    <small>Optional. JPEG, PNG or WebP up to 5 MiB.</small>
-                </label>
+                {photos.length > 0 && <small>{photos.length} selected: {photos.map(file => file.name).join(", ")}</small>}
                 {photoUrl && <div className="composer-preview">
                     <Image src={photoUrl} alt="Post photo preview" width={460} height={260} unoptimized />
                     {photo && <div><button className="button button-secondary" type="button" disabled={mutation.isPending} onClick={clearLocalPhoto}>Discard selected photo</button></div>}
                 </div>}
-                {imageError !== null && <p className="field-error" role="alert">Your story was saved. {describeFailure(imageError, "The photo could not be uploaded.")} Retry the photo or view your story.</p>}
+                {imageError !== null && <p className="field-error" role="alert">Your story was saved. {describeFailure(imageError, "Some photos could not be uploaded. Completed photos are saved.")} Retry the photo or view your story.</p>}
                 {(fieldError || failure) && <p className="field-error" role="alert">{fieldError || validation || describeFailure(failure, "Could not save your post. Try again.")}</p>}
                 <div className="inline-actions">
                     <button className="button button-primary" type="submit" disabled={mutation.isPending || Boolean(savedPost && !photo)}>
                         {mutation.isPending ? "Saving…" : savedPost ? "Retry photo upload" : existing ? "Save changes" : "Publish post"}
                     </button>
-                    <Link className="button button-secondary" href={savedPost ? "/posts/" + savedPost.id : existing ? "/posts/" + existing.id : "/"}>{savedPost ? "View saved post" : "Cancel"}</Link>
+                    <Link className="button button-secondary" href={savedPost ? "/posts/" + savedPost.id : existing ? "/posts/" + existing.id : "/"}
+                        onNavigate={savedPost ? () => { completeSession(savedPost); } : undefined}>{savedPost ? "View saved post" : "Cancel"}</Link>
                 </div>
             </form>
         </div>
     </div>;
 }
 
+function ComposerSession(props: ComposerProps) {
+    const [session, setSession] = useState({ revision: 0, existing: props.existing });
+    // Next can preserve this page between visits. Retire completed forms so
+    // returning starts fresh; failed photo uploads retain their saved post.
+    return <Composer key={session.revision} {...props} existing={session.existing} onCompleted={post => setSession(previous => ({
+        revision: previous.revision + 1,
+        existing: props.existing ? post : undefined,
+    }))} />;
+}
+
 export function NewPost() {
     const params = useSearchParams();
     const viewerId = useViewerId();
-    return viewerId ? <Composer key={viewerId} viewerId={viewerId} preferred={params.get("destination") ?? undefined} /> : null;
+    const preferred = params.get("destination") ?? undefined;
+    return viewerId ? <ComposerSession key={viewerId + ":" + (preferred ?? "")} viewerId={viewerId} preferred={preferred} /> : null;
 }
 
 export function EditPost({ id }: { id: string }) {
@@ -327,5 +417,5 @@ export function EditPost({ id }: { id: string }) {
     if (result.isError) return <div className="shell page-section"><FailureNotice retry={() => void result.refetch()}>Could not load this post.</FailureNotice></div>;
     if (result.data.author.id !== viewerId) return <div className="shell page-section"><FailureNotice>Only the author can edit this post.</FailureNotice></div>;
 
-    return <Composer key={viewerId + id} viewerId={viewerId} existing={result.data} />;
+    return <ComposerSession key={viewerId + id} viewerId={viewerId} existing={result.data} />;
 }

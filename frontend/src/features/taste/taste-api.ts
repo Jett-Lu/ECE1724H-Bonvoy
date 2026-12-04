@@ -9,29 +9,27 @@ export type TasteMatch = {
     reasons: string[];
 };
 
-export type TasteItem = {
+type TastePlace = {
     id: string;
-    kind: TasteKind;
     name: string;
     subtitle: string | null;
-    tags: string[];
     attribution: string | null;
+    city?: string | null;
+    region?: string | null;
+    country?: string | null;
+    countryCode?: string | null;
+};
+
+export type TasteItem = TastePlace & {
+    kind: TasteKind;
+    tags: string[];
     rating: TasteRating | null;
     match: TasteMatch;
     slug?: string;
-    country?: string | null;
     summary?: string | null;
 };
 
 type RestaurantSearch = { items: TasteItem[]; providerUnavailable?: boolean };
-type ComparisonCandidate = { id: string; name: string; subtitle: string | null };
-
-type Recommendations = {
-    destinations: TasteItem[];
-    restaurants: TasteItem[];
-    restaurantLocation: string | null;
-    restaurantProviderUnavailable: boolean;
-};
 
 const base = "/api/taste";
 const itemsPath = (kind: TasteKind) => base + (kind === "destination" ? "/destinations" : "/restaurants");
@@ -52,10 +50,10 @@ export const tasteApi = {
     restaurants: (location: string, q: string, signal: AbortSignal) =>
         request<RestaurantSearch>(searchPath(itemsPath("restaurant"), { location, q }), { signal }),
     restaurant: (id: string, signal: AbortSignal) => request<TasteItem>(itemPath("restaurant", id), { signal }),
-    recommendations: (location: string, signal: AbortSignal) =>
-        request<Recommendations>(searchPath(base + "/recommendations", { location }), { signal }),
+    destinationRecommendations: (signal: AbortSignal) =>
+        request<{ destinations: TasteItem[] }>(searchPath(base + "/recommendations", { kind: "destination" }), { signal }),
     comparison: (kind: TasteKind, placeId: string, signal: AbortSignal) =>
-        request<{ candidate: ComparisonCandidate | null }>(searchPath(base + "/comparisons", { kind, placeId }), { signal }),
+        request<{ candidate: TastePlace | null }>(searchPath(base + "/comparisons", { kind, placeId }), { signal }),
     compare: (kind: TasteKind, placeId: string, otherPlaceId: string, preferredPlaceId: string) =>
         request<{ saved: true }>(base + "/comparisons", { method: "PUT", body: { kind, placeId, otherPlaceId, preferredPlaceId } }),
     rate: (kind: TasteKind, id: string, rating: TasteRating | null) =>

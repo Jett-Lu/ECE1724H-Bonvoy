@@ -3,6 +3,9 @@ model Destination {
     slug    String @unique @db.VarChar(120)
     name    String
     country String?
+    city    String?
+    region  String?
+    countryCode String? @map("country_code") @db.VarChar(2)
     summary String? @db.VarChar(1000)
 
     provider        String? @db.VarChar(32)
@@ -34,9 +37,19 @@ model Post {
     content String   @db.Text
     tags    String[] @default([])
 
+    topicKeys      String[] @default([]) @map("topic_keys")
+    topicVersion   Int      @default(0) @map("topic_version")
+    topicInputHash String?  @map("topic_input_hash") @db.Char(64)
+
+    suspendedAt   DateTime? @map("suspended_at") @db.Timestamptz(3)
+    suspendedBy   String? @map("suspended_by") @db.Uuid
+    suspensionReason String? @map("suspension_reason") @db.VarChar(1000)
+
     imageKey      String? @map("image_key")
     imageMimeType String? @map("image_mime_type")
     imageSize     Int?    @map("image_size")
+    additionalImages Json @default("[]") @map("additional_images")
+    imageUploadId String? @map("image_upload_id") @db.Uuid
 
     createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
     updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -48,9 +61,12 @@ model Post {
     bookmarks Bookmark[]
     likes     PostLike[]
 
+    @@index([suspendedAt, createdAt, id])
     @@index([authorId])
     @@index([destinationId])
     @@index([createdAt, id])
+    @@index([topicKeys], type: Gin)
+    @@index([topicVersion, id])
     @@map("posts")
 }
 

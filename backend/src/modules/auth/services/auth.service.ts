@@ -1,4 +1,5 @@
 import { AppError } from "../../../common/errors/app-error.js";
+import { jwtConfig } from "../../../config/jwt.js";
 import { prisma } from "../../../lib/prisma.js";
 
 import { verifyAccessToken } from "../security/access-token.js";
@@ -6,8 +7,9 @@ import type { VerifiedAccessToken } from "../security/access-token.js";
 
 export async function authenticateAccessToken(
     token: string,
+    audience?: string,
 ): Promise<VerifiedAccessToken> {
-    const identity = await verifyAccessToken(token);
+    const identity = await verifyAccessToken(token, audience);
 
     const session = await prisma.authSession.findUnique({
         where: {
@@ -20,6 +22,7 @@ export async function authenticateAccessToken(
             user: {
                 select: {
                     status: true,
+                    roleName: true,
                     emailVerified: true,
                 },
             },
@@ -67,6 +70,12 @@ export async function authenticateAccessToken(
             statusCode: 403,
             code: "AUTH_ACCOUNT_NOT_ACTIVE",
             message: "Account is not active.",
+        });
+    }
+
+    if (audience === jwtConfig.adminAudience && session.user.roleName !== "administrator") {
+        throw new AppError({
+            statusCode: 403, code: "ADMIN_ACCESS_DENIED", message: "Administrator access is required.",
         });
     }
 

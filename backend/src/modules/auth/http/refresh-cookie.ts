@@ -12,7 +12,7 @@ const REFRESH_TOKEN_PATTERN = /^[A-Za-z0-9._-]{10,100}$/;
 
 const refreshCookieOptions: CookieOptions = {
     httpOnly: true,
-    secure: httpConfig.isProduction,
+    secure: URL.parse(httpConfig.frontendOrigin)?.protocol === "https:",
     sameSite: "lax",
     path: "/api/auth",
 }

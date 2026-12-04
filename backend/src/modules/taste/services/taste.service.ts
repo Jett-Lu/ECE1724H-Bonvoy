@@ -1,6 +1,7 @@
 import { AppError } from "../../../common/errors/app-error.js";
 import type { Prisma, TasteRating } from "../../../generated/prisma/client.js";
 import { prisma } from "../../../lib/prisma.js";
+import { destinationSelect } from "../../destination/services/destination-select.js";
 import {
     findRestaurantsByCity,
     findRestaurantsByName,
@@ -8,19 +9,10 @@ import {
     type RestaurantPlace,
 } from "./restaurant-provider.js";
 import { getComparisonWeights } from "./comparison.service.js";
+import { buildDestinationTaste } from "./destination-match.js";
 import { buildTaste, features, type TasteSignal } from "./match.js";
 
 const ratingValues: Record<TasteRating, number> = { liked: 1, okay: 0, disliked: -1 };
-const destinationSelect = {
-    id: true,
-    name: true,
-    slug: true,
-    summary: true,
-    country: true,
-    subtitle: true,
-    attribution: true,
-    tags: true,
-} satisfies Prisma.DestinationSelect;
 const outputLimit = 12;
 
 type RestaurantSearch = { location?: string; q?: string };
@@ -32,6 +24,7 @@ function tasteProfile(
     entries: { id: string; tags: string[]; rating: TasteRating; country?: string | null }[],
     comparisonWeights: Map<string, number>,
     previous: TasteSignal[] = [],
+    createMatch: typeof buildDestinationTaste = buildTaste,
 ) {
     const ratings = new Map(entries.map(({ id, rating }) => [id, rating]));
     const signals: TasteSignal[] = entries.map(({ id, tags, rating, country }) => ({
@@ -45,7 +38,7 @@ function tasteProfile(
         if (!ratings.has(visit.id)) signals.push(visit);
     }
 
-    const match = buildTaste(interests, signals);
+    const match = createMatch(interests, signals);
     const positive = signals.filter(signal => signal.value > 0);
     const usefulTags = features([...interests, ...positive.flatMap(signal => signal.tags)]);
     const usefulCountries = [...new Set(positive.flatMap(({ country }) => country ? [country] : []))];
@@ -75,6 +68,7 @@ async function destinationTaste(userId: string) {
             ...destination,
             value: ((rating ?? 3) - 3) / 2,
         })),
+        buildDestinationTaste,
     );
 }
 
@@ -260,7 +254,7 @@ export async function rateRestaurant(userId: string, id: string, rating: TasteRa
     return restaurantItem(restaurant, await restaurantTaste(userId));
 }
 
-async function destinationRecommendations(userId: string) {
+export async function getDestinationRecommendations(userId: string) {
     const taste = await destinationTaste(userId);
     const where: Prisma.DestinationWhereInput = {
         visits: { none: { userId } },
@@ -303,7 +297,7 @@ async function restaurantRecommendations(userId: string, location?: string) {
 
 export async function getRecommendations(userId: string, location?: string) {
     const [destinations, restaurants] = await Promise.all([
-        destinationRecommendations(userId),
+        getDestinationRecommendations(userId),
         restaurantRecommendations(userId, location),
     ]);
     return { destinations, ...restaurants };
