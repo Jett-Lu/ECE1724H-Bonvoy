@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Xiangpeng Ji | 1012482225 | xiangpeng.ji@mail.utoronto.ca |
 | Zheyuan Wei | [To be filled in] | [To be filled in] |
-| Jett Lu | [To be filled in] | [To be filled in] |
+| Jett Lu | 1013970268 | jett.lu@mail.utoronto.ca |
 
 ## Motivation and objectives
 
