@@ -7,7 +7,7 @@
 | Name | Student number | Preferred email |
 | --- | --- | --- |
 | Xiangpeng Ji | 1012482225 | xiangpeng.ji@mail.utoronto.ca |
-| Zheyuan Wei | [To be filled in] | [To be filled in] |
+| Zheyuan Wei | 1007626133 | zheyuan.wei@mail.utoronto.ca |
 | Jett Lu | 1013970268 | jett.lu@mail.utoronto.ca |
 
 ## Motivation and objectives
